@@ -100,9 +100,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK (accepts licenses)
-        uses: android-actions/setup-android@v3
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -111,12 +108,17 @@ jobs:
       - name: Install required Android platform
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          export ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
+          echo "ANDROID_HOME=$ANDROID_HOME"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM=$(command -v sdkmanager)
+          echo "sdkmanager: $SDKM"
           SDK=$(grep -rhoE 'compileSdk[^0-9]*[0-9]+' --include=*.gradle.kts --include=*.gradle . | grep -oE '[0-9]+$' | sort -n | tail -1)
           SDK=${SDK:-35}
           echo "compileSdk detected: $SDK"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-$SDK" "platform-tools"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-$SDK" "platform-tools"
 
       - name: Generate Gradle wrapper
         working-directory: ${{ env.PROJECT_DIR }}
