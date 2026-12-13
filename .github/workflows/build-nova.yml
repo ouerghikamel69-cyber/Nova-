@@ -12,6 +12,7 @@ on:
 
 env:
   GRADLE_VERSION: "8.11.1"
+  FIREBASE_PACKAGE: "com.nova.ai"
 
 jobs:
   build:
@@ -77,13 +78,17 @@ jobs:
             done
           fi
           [ -f app/google-services.json ] || { echo "::error::google-services.json not found"; exit 1; }
-          if ! grep -q '"package_name": *"com.nova.superapp"' app/google-services.json; then
-            echo "::error::google-services.json package_name must be com.nova.superapp"
+
+          # 3) match applicationId with Firebase package_name (namespace stays unchanged)
+          sed -i "s/applicationId = \"com.nova.superapp\"/applicationId = \"$FIREBASE_PACKAGE\"/" app/build.gradle.kts
+          grep -n 'applicationId' app/build.gradle.kts
+          if ! grep -q "\"package_name\": *\"$FIREBASE_PACKAGE\"" app/google-services.json; then
+            echo "::error::google-services.json package_name must be $FIREBASE_PACKAGE"
             grep -n package_name app/google-services.json || true
             exit 1
           fi
 
-          # 3) Task.await() needs coroutines-play-services
+          # 4) Task.await() needs coroutines-play-services
           if ! grep -q "coroutines-play-services" app/build.gradle.kts; then
             printf '\ndependencies {\n    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")\n}\n' >> app/build.gradle.kts
             echo "added coroutines-play-services"
@@ -139,6 +144,7 @@ jobs:
         shell: bash
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          [ -f build.log ] || exit 0
           {
             echo '### Build failure details'
             echo '```'
