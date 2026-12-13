@@ -1,0 +1,174 @@
+name: build-nova-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_name:
+        description: "اسم ملف zip (اتركه فارغاً للكشف التلقائي)"
+        required: false
+        default: ""
+  push:
+    branches: [main, master]
+
+env:
+  GRADLE_VERSION: "8.11.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip project (auto-detect zip)
+        run: |
+          ZIP="${{ github.event.inputs.zip_name }}"
+          if [ -z "$ZIP" ]; then
+            echo "== zip files in repo =="; ls -1 *.zip
+            ZIP=$(ls -1 nova-android-superapp*.zip 2>/dev/null | sort -V | tail -1)
+          fi
+          [ -f "$ZIP" ] || { echo "::error::zip file not found"; exit 1; }
+          echo "Using: $ZIP"
+          rm -rf nova_src && mkdir nova_src
+          unzip -q "$ZIP" -d nova_src
+          S=$(find nova_src -maxdepth 4 \( -name settings.gradle.kts -o -name settings.gradle \) | head -1)
+          [ -n "$S" ] || { echo "::error::settings.gradle not found in zip"; exit 1; }
+          echo "PROJECT_DIR=$(dirname "$S")" >> "$GITHUB_ENV"
+          echo "ZIP_NAME=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Patch project (missing pieces)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          # 1) launcher icon (manifest references @mipmap/ic_launcher but zip has no res/)
+          if ! ls app/src/main/res/mipmap* >/dev/null 2>&1; then
+            mkdir -p app/src/main/res/mipmap-anydpi-v26 app/src/main/res/drawable app/src/main/res/values
+            cat > app/src/main/res/values/nova_colors.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="nova_icon_bg">#0B1220</color>
+              <color name="nova_icon_fg">#4F8CFF</color>
+          </resources>
+          XML
+            cat > app/src/main/res/drawable/ic_launcher_fg.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="@color/nova_icon_fg"
+                  android:pathData="M34,74 L34,34 L42,34 L66,60 L66,34 L74,34 L74,74 L66,74 L42,48 L42,74 Z"/>
+          </vector>
+          XML
+            cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/nova_icon_bg"/>
+              <foreground android:drawable="@drawable/ic_launcher_fg"/>
+          </adaptive-icon>
+          XML
+            echo "launcher icon generated"
+          fi
+
+          # 2) google-services.json (plugin needs it inside app/)
+          if [ ! -f app/google-services.json ]; then
+            for f in "$GITHUB_WORKSPACE/google-services.json" "$GITHUB_WORKSPACE/app/google-services.json" ../google-services.json ../../google-services.json; do
+              [ -f "$f" ] && cp "$f" app/google-services.json && echo "copied $f" && break
+            done
+          fi
+          [ -f app/google-services.json ] || { echo "::error::google-services.json not found"; exit 1; }
+          if ! grep -q '"package_name": *"com.nova.superapp"' app/google-services.json; then
+            echo "::error::google-services.json package_name must be com.nova.superapp (register this Android app in Firebase)"
+            grep -n package_name app/google-services.json || true
+            exit 1
+          fi
+
+          # 3) Task.await() needs coroutines-play-services
+          if ! grep -q "coroutines-play-services" app/build.gradle.kts; then
+            printf '\ndependencies {\n    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")\n}\n' >> app/build.gradle.kts
+            echo "added coroutines-play-services"
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK (accepts licenses)
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Install required Android platform
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          SDK=$(grep -rhoE 'compileSdk[^0-9]*[0-9]+' --include=*.gradle.kts --include=*.gradle . | grep -oE '[0-9]+$' | sort -n | tail -1)
+          SDK=${SDK:-35}
+          echo "compileSdk detected: $SDK"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-$SDK" "platform-tools"
+
+      - name: Generate Gradle wrapper
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          gradle wrapper --gradle-version "$GRADLE_VERSION" --distribution-type all
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Gradle properties
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          touch gradle.properties
+          grep -q "org.gradle.jvmargs" gradle.properties || echo "org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" >> gradle.properties
+          grep -q "android.useAndroidX" gradle.properties || echo "android.useAndroidX=true" >> gradle.properties
+
+      - name: Build debug APK
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee build.log
+
+      - name: Error summary
+        if: failure()
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          {
+            echo '### Build failure details'
+            echo '```'
+            grep -nE "What went wrong|FAILURE|^e: |error:|Caused by|Could not" -A4 build.log | head -80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package APK + patched source
+        if: success()
+        run: |
+          mkdir -p dist
+          cp "$PROJECT_DIR"/app/build/outputs/apk/debug/*.apk dist/NovaSuperApp-debug.apk
+          (cd "$(dirname "$PROJECT_DIR")" && zip -qr "$GITHUB_WORKSPACE/dist/NovaSuperApp-source-patched.zip" . \
+            -x "*/build/*" "*/.gradle/*" "*/local.properties")
+          ls -lh dist
+
+      - name: Upload APK + source zip
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaSuperApp
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            ${{ env.PROJECT_DIR }}/build.log
+            ${{ env.PROJECT_DIR }}/app/build/reports/**
+          if-no-files-found: ignore
