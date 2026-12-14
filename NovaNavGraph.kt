@@ -817,10 +817,17 @@ private fun NovaShareScreen(deviceName: String) {
                     if (filePayload != null) {
                         runCatching {
                             val sourceUri = filePayload.asUri()
-                            val safeName = filePayload.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                ?: throw IllegalStateException("Received file URI is unavailable.")
+                            val safeName = (sourceUri.lastPathSegment ?: "")
+                                .substringAfterLast('/')
+                                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                .takeIf { it.isNotBlank() && it != "." && it != ".." }
+                                ?: "nova_received_${System.currentTimeMillis()}"
                             val folder = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-                            val destination = File(folder, if (safeName.isBlank()) "nova_received_${System.currentTimeMillis()}" else safeName)
-                            context.contentResolver.openInputStream(sourceUri)!!.use { input ->
+                            val destination = File(folder, safeName)
+                            val inputStream = context.contentResolver.openInputStream(sourceUri)
+                                ?: throw IllegalStateException("Could not open the received file.")
+                            inputStream.use { input ->
                                 FileOutputStream(destination).use { output -> input.copyTo(output) }
                             }
                             status = "File received: ${destination.name}"
