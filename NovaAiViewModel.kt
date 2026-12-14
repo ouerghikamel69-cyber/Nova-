@@ -28,7 +28,7 @@ class NovaAiViewModel @Inject constructor(
         val cleanPrompt = prompt.trim()
         if (cleanPrompt.isEmpty() || _uiState.value.isLoading) return
 
-        val previousMessages = _uiState.value.messages.takeLast(12)
+        val previousMessages = _uiState.value.messages.takeLast(8)
         _uiState.value = _uiState.value.copy(
             isLoading = true,
             messages = _uiState.value.messages + NovaChatTurn("user", cleanPrompt),
