@@ -435,6 +435,12 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     state.errorMessage?.let { message ->
         Spacer(Modifier.height(8.dp))
         Text(message, color = MaterialTheme.colorScheme.error)
+        if (state.canRetry) {
+            TextButton(
+                onClick = { viewModel.retryLastPrompt() },
+                enabled = !state.isLoading
+            ) { Text("Try again") }
+        }
     }
     }
 }
@@ -486,6 +492,12 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     state.errorMessage?.let { message ->
         Spacer(Modifier.height(8.dp))
         Text(message, color = MaterialTheme.colorScheme.error)
+        if (state.canRetry) {
+            TextButton(
+                onClick = { viewModel.retryLastPrompt() },
+                enabled = !state.isLoading
+            ) { Text("Try again") }
+        }
     }
     }
 }
