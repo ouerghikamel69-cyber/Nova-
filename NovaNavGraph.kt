@@ -803,15 +803,34 @@ private fun NovaShareScreen(deviceName: String) {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         status = if (result.values.all { it }) "Permissions granted. Tap Start nearby." else "Nearby permissions are required."
     }
+    val incomingPayloads = remember { mutableMapOf<String, Payload>() }
     val payloadCallback = remember {
         object : PayloadCallback() {
             override fun onPayloadReceived(endpointId: String, payload: Payload) {
+                incomingPayloads[endpointId] = payload
                 status = if (payload.type == Payload.Type.FILE) "A file is arriving from ${endpoints[endpointId] ?: "a NOVA device"}."
                     else "A message was received."
             }
             override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
-                if (update.status == PayloadTransferUpdate.Status.SUCCESS) status = "Transfer completed."
-                if (update.status == PayloadTransferUpdate.Status.FAILURE) status = "Transfer failed."
+                if (update.status == PayloadTransferUpdate.Status.SUCCESS) {
+                    val filePayload = incomingPayloads.remove(endpointId)?.asFile()
+                    if (filePayload != null) {
+                        runCatching {
+                            val sourceUri = filePayload.asUri()
+                            val safeName = filePayload.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val folder = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+                            val destination = File(folder, if (safeName.isBlank()) "nova_received_${System.currentTimeMillis()}" else safeName)
+                            context.contentResolver.openInputStream(sourceUri)!!.use { input ->
+                                FileOutputStream(destination).use { output -> input.copyTo(output) }
+                            }
+                            status = "File received: ${destination.name}"
+                        }.onFailure { status = "Transfer finished, but saving the file failed: ${it.localizedMessage}" }
+                    } else status = "Transfer completed."
+                }
+                if (update.status == PayloadTransferUpdate.Status.FAILURE) {
+                    incomingPayloads.remove(endpointId)
+                    status = "Transfer failed."
+                }
             }
         }
     }
