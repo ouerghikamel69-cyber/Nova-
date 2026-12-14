@@ -62,6 +62,25 @@ jobs:
           test "$(grep -c 'hilt-navigation-compose' "$GRADLE")" -eq 1
           grep -n 'hilt-navigation-compose' "$GRADLE"
 
+      - name: Configure NOVA API endpoint and reset AI reply state
+        run: |
+          GRADLE="$PROJECT_DIR/app/build.gradle.kts"
+          if [ -f "$GRADLE" ]; then
+            sed -i 's#https://api.nova-superapp.example.com#https://nova-1n1c.onrender.com#g' "$GRADLE"
+            grep -n 'NOVA_API_BASE_URL' "$GRADLE"
+          else
+            echo "App Gradle file not found"
+            exit 1
+          fi
+          AI_VM="$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
+          if [ -f "$AI_VM" ]; then
+            sed -i 's/isLoading = true, errorMessage = null/isLoading = true, lastReply = "", errorMessage = null/' "$AI_VM"
+            grep -n 'isLoading = true' "$AI_VM"
+          else
+            echo "NOVA AI ViewModel not found"
+            exit 1
+          fi
+
       - name: Install Firebase Android configuration
         run: |
           if [ -f google-services.json ]; then
