@@ -99,6 +99,32 @@ private fun LoginScreen(auth: FirebaseAuth) {
             Text(if (createAccount) "I already have an account — Sign in"
                  else "New to NOVA? Create account")
         }
+
+        if (!createAccount) {
+            TextButton(
+                onClick = {
+                    if (email.isBlank()) {
+                        error = "Enter your email first, then tap Forgot password."
+                    } else {
+                        busy = true
+                        error = null
+                        auth.sendPasswordResetEmail(email.trim())
+                            .addOnCompleteListener { result ->
+                                busy = false
+                                error = if (result.isSuccessful) {
+                                    "If an account exists for this email, a password reset link has been sent. Check your inbox and spam folder."
+                                } else {
+                                    result.exception?.localizedMessage ?: "Could not send the password reset email."
+                                }
+                            }
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Forgot password?")
+            }
+        }
         error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(12.dp))
         Text("Sign-in uses Firebase Authentication. Email/password sign-in must be enabled in Firebase.",
