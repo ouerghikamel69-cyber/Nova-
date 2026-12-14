@@ -44,6 +44,13 @@ jobs:
           fi
           echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> "$GITHUB_ENV"
 
+      - name: Apply NOVA navigation screens
+        run: |
+          TARGET="$PROJECT_DIR/app/src/main/java/com/nova/superapp/ui/navigation/NovaNavGraph.kt"
+          mkdir -p "$(dirname "$TARGET")"
+          cp NovaNavGraph.kt "$TARGET"
+          echo "Applied updated navigation: $TARGET"
+
       - name: Build debug APK
         run: |
           cd "$PROJECT_DIR"
