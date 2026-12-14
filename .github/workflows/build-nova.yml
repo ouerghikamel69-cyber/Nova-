@@ -93,7 +93,7 @@ jobs:
           done
           if [ -s /tmp/nova-health.json ]; then
             cat /tmp/nova-health.json
-            node -e 'const h=require("/tmp/nova-health.json"); if (!h.ok) process.exit(1); if (!h.firebaseAdminConfigured) console.log("WARNING: Firebase Admin credentials are not configured on Render.");'
+            node -e 'const h=require("/tmp/nova-health.json"); if (!h.ok) process.exit(1); if (!h.firebaseAdminConfigured) console.log("WARNING: Firebase Admin credentials are not configured on Render."); if (!h.geminiConfigured) console.log("WARNING: Gemini API key is not configured on Render.");'
           else
             echo "WARNING: Render health endpoint could not be reached during this build."
           fi
