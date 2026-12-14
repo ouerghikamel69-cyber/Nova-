@@ -35,8 +35,12 @@ class NovaApiClient @Inject constructor(
         history: List<NovaChatTurn> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val idToken = firebaseAuth.currentUser?.getIdToken(false)?.await()?.token
+            val signedInUser = firebaseAuth.currentUser
                 ?: throw IllegalStateException("Please sign in again to use NOVA AI.")
+            val cachedToken = signedInUser.getIdToken(false).await().token
+            val idToken = cachedToken?.takeIf { it.isNotBlank() }
+                ?: signedInUser.getIdToken(true).await().token?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Firebase could not create a sign-in token. Please sign in again.")
 
             val historyJson = JSONArray()
             history.takeLast(8).forEach { turn ->
@@ -50,7 +54,10 @@ class NovaApiClient @Inject constructor(
 
             val request = Request.Builder()
                 .url("${BuildConfig.NOVA_API_BASE_URL}/api/ai/chat")
+                // Send the standard bearer header plus a dedicated fallback header.
+                // Both carry the same short-lived Firebase ID token over HTTPS.
                 .header("Authorization", "Bearer $idToken")
+                .header("X-Firebase-ID-Token", idToken)
                 .header("Accept", "application/json")
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
