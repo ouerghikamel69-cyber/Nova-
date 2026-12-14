@@ -60,17 +60,7 @@ jobs:
         run: |
           GRADLE="$PROJECT_DIR/app/build.gradle.kts"
           if ! grep -q 'hilt-navigation-compose' "$GRADLE"; then
-            python3 - "$GRADLE" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-s = p.read_text()
-needle = "dependencies {"
-if needle not in s:
-    raise SystemExit("Could not locate dependencies block in app/build.gradle.kts")
-s = s.replace(needle, needle + '\n    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")', 1)
-p.write_text(s)
-PY
+            sed -i '/^dependencies {/a\    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")' "$GRADLE"
           fi
           grep -n 'hilt-navigation-compose' "$GRADLE"
 
