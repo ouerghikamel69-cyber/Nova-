@@ -413,7 +413,7 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(state.messages) { message ->
-            InfoCard(if (message.role == "user") "You" else "NOVA", message.text)
+            ChatMessageBubble(message)
         }
         if (state.isLoading) item { InfoCard("NOVA", "Thinking…") }
     }
@@ -468,7 +468,7 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(state.messages) { message ->
-            InfoCard(if (message.role == "user") "You" else "NOVA AI", message.text)
+            ChatMessageBubble(message)
         }
         if (state.isLoading) item { InfoCard("NOVA AI", "Thinking…") }
     }
@@ -499,6 +499,48 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
             ) { Text("Try again") }
         }
     }
+    }
+}
+
+@Composable
+private fun ChatMessageBubble(message: NovaChatTurn) {
+    val isUser = message.role == "user"
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Card(
+            modifier = Modifier.widthIn(max = 320.dp),
+            shape = RoundedCornerShape(
+                topStart = 20.dp, topEnd = 20.dp,
+                bottomStart = if (isUser) 20.dp else 5.dp,
+                bottomEnd = if (isUser) 5.dp else 20.dp
+            ),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isUser) Color.White else Color(0xFF202B49),
+                contentColor = if (isUser) Color(0xFF111827) else Color.White
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    if (isUser) "You" else "NOVA AI",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isUser) Color(0xFF536174) else Color(0xFF8FE8FF),
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    message.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        color = if (isUser) Color(0xFF111827) else Color.White,
+                        fontSize = 16.sp, lineHeight = 25.sp,
+                        textDirection = TextDirection.Content
+                    ),
+                    textAlign = TextAlign.Start
+                )
+            }
+        }
     }
 }
 
