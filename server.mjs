@@ -79,12 +79,16 @@ async function requireFirebaseUser(req, res, next) {
     return res.status(503).json({ error: 'Authentication service is not configured.' });
   }
   const authorization = req.headers.authorization || '';
-  const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
-  if (!match) return res.status(401).json({ error: 'A Firebase sign-in token is required.' });
+  const bearerMatch = authorization.match(/^Bearer\s+([^\s]+)$/i);
+  // Some mobile network stacks or intermediaries may omit Authorization.
+  // Accept the dedicated Firebase token header as a verified fallback.
+  const fallbackToken = String(req.headers['x-firebase-id-token'] || '').trim();
+  const token = bearerMatch?.[1] || fallbackToken;
+  if (!token) return res.status(401).json({ error: 'A Firebase sign-in token is required.' });
   try {
     // Verify the signed Firebase ID token and expiry. Avoid the extra
     // revocation lookup here, which requires additional IAM permissions.
-    req.firebaseUser = await getAuth().verifyIdToken(match[1]);
+    req.firebaseUser = await getAuth().verifyIdToken(token);
     return next();
   } catch (error) {
     // Log only the Firebase error code/message; never log the bearer token.
