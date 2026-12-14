@@ -40,6 +40,15 @@ import com.google.firebase.auth.FirebaseUser
 import com.nova.superapp.feature.ai.NovaAiViewModel
 import com.nova.superapp.data.network.NovaChatTurn
 import kotlinx.coroutines.delay
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.google.android.gms.nearby.Nearby
+import com.google.android.gms.nearby.connection.*
 
 enum class NovaDestination(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Outlined.Dashboard),
@@ -50,7 +59,9 @@ enum class NovaDestination(val route: String, val label: String, val icon: Image
     NEWS("news", "News", Icons.Outlined.Newspaper),
     MARKET("market", "Market", Icons.Outlined.Storefront),
     TOOLS("tools", "Tools", Icons.Outlined.Build),
-    PROFILE("profile", "Profile", Icons.Outlined.PersonOutline)
+    PROFILE("profile", "Profile", Icons.Outlined.PersonOutline),
+    WALLET("wallet", "Wallet", Icons.Outlined.AccountBalanceWallet),
+    SHARE("share", "NOVA Share", Icons.Outlined.Share)
 }
 
 @Composable
@@ -313,6 +324,12 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                 )
                 TextButton(onClick = { auth.signOut() }) { Text("Sign out", maxLines = 1) }
             }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(NovaDestination.SOCIAL, NovaDestination.MARKET, NovaDestination.WALLET, NovaDestination.SHARE).forEach { item ->
+                    FilterChip(selected = selectedTab == item, onClick = { selectedTab = item },
+                        label = { Text(item.label) }, leadingIcon = { Icon(item.icon, null) })
+                }
+            }
             AnimatedContent(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 targetState = selectedTab,
@@ -329,6 +346,10 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                         when (destination) {
                             NovaDestination.HOME -> HomeScreen()
                             NovaDestination.TRADING -> LearningScreen()
+                            NovaDestination.SOCIAL -> SocialScreen()
+                            NovaDestination.MARKET -> StoreScreen()
+                            NovaDestination.WALLET -> WalletScreen()
+                            NovaDestination.SHARE -> NovaShareScreen(user.email ?: "NOVA device")
                             NovaDestination.TOOLS -> ToolsScreen(
                                 soundEnabled = soundEnabled,
                                 onSoundChange = {
@@ -366,6 +387,8 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.PROFILE -> "الملف الشخصي"
             NovaDestination.WALLET -> "المحفظة"
             NovaDestination.SHARE -> "NOVA Share"
+            NovaDestination.WALLET -> "المحفظة"
+            NovaDestination.SHARE -> "NOVA Share"
         }
         "Français" -> when (destination) {
             NovaDestination.HOME -> "Accueil"
@@ -377,6 +400,8 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.MARKET -> "Marché"
             NovaDestination.TOOLS -> "Réglages"
             NovaDestination.PROFILE -> "Profil"
+            NovaDestination.WALLET -> "Portefeuille"
+            NovaDestination.SHARE -> "NOVA Share"
             NovaDestination.WALLET -> "Portefeuille"
             NovaDestination.SHARE -> "NOVA Share"
         }
@@ -521,8 +546,8 @@ private fun ChatMessageBubble(message: NovaChatTurn) {
                 bottomEnd = if (isUser) 5.dp else 20.dp
             ),
             colors = CardDefaults.cardColors(
-                containerColor = if (isUser) Color.White else Color(0xFF202B49),
-                contentColor = if (isUser) Color(0xFF111827) else Color.White
+                containerColor = Color.White,
+                contentColor = Color(0xFF111827)
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
@@ -530,14 +555,14 @@ private fun ChatMessageBubble(message: NovaChatTurn) {
                 Text(
                     if (isUser) "You" else "NOVA AI",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isUser) Color(0xFF536174) else Color(0xFF8FE8FF),
+                    color = Color(0xFF536174),
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
                     message.text,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        color = if (isUser) Color(0xFF111827) else Color.White,
+                        color = Color(0xFF111827),
                         fontSize = 16.sp, lineHeight = 25.sp,
                         textDirection = TextDirection.Content
                     ),
@@ -681,4 +706,209 @@ private fun InfoCard(title: String, description: String) {
         }
     }
     Spacer(Modifier.height(10.dp))
+}
+
+
+@Composable
+private fun SocialScreen() {
+    data class Post(val author: String, val body: String, val likes: Int = 0, val liked: Boolean = false)
+    val posts = remember { mutableStateListOf(
+        Post("NOVA Community", "Welcome to NOVA Social. Share ideas and creative work respectfully."),
+        Post("Learning Space", "What new skill are you exploring this week?")
+    ) }
+    var draft by remember { mutableStateOf("") }
+    PageHeading("NOVA Social", "A community feed for ideas and creativity.")
+    OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
+        label = { Text("Write a post") }, minLines = 2, maxLines = 4)
+    Button(onClick = { if (draft.isNotBlank()) { posts.add(0, Post("You", draft.trim())); draft = "" } },
+        enabled = draft.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Publish post") }
+    posts.forEachIndexed { index, post ->
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(post.author, color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
+                Text(post.body, color = Color.White)
+                TextButton(onClick = { posts[index] = post.copy(likes = post.likes + if (post.liked) -1 else 1, liked = !post.liked) }) {
+                    Icon(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null)
+                    Text("  ${post.likes} likes")
+                }
+            }
+        }
+    }
+    Text("This first feed stores posts on this device only; shared accounts and cloud sync are not connected yet.",
+        color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun StoreScreen() {
+    val products = listOf("NOVA Theme Pack" to "Free", "Creator Icons" to "Free", "Study Planner" to "Free", "Wallpaper Set" to "Free")
+    val cart = remember { mutableStateListOf<String>() }
+    PageHeading("NOVA Store", "Explore digital collections. No payments or purchases are enabled.")
+    Text("Your demo cart: ${cart.size} items", color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
+    products.forEach { (name, price) ->
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Inventory2, null, tint = Color(0xFF8FE8FF), modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) { Text(name, color = Color.White); Text(price, color = Color(0xFFB8C7E8)) }
+                Button(onClick = { cart.add(name) }) { Text("Add") }
+            }
+        }
+    }
+    if (cart.isNotEmpty()) OutlinedButton(onClick = { cart.clear() }, modifier = Modifier.fillMaxWidth()) { Text("Clear cart") }
+}
+
+@Composable
+private fun WalletScreen() {
+    PageHeading("NOVA Wallet", "Demo wallet only. It is not connected to a bank and cannot hold or transfer real money.")
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF263A68))) {
+        Column(Modifier.padding(20.dp)) {
+            Text("DEMO BALANCE", color = Color(0xFFB8C7E8))
+            Text("1,250 NOVA", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Simulated credits • No cash value", color = Color(0xFFB8C7E8))
+        }
+    }
+    InfoCard("Activity", "Practice credit  +750 NOVA\nWelcome credit  +500 NOVA")
+}
+
+@Composable
+private fun NovaShareScreen(deviceName: String) {
+    val context = LocalContext.current
+    val client = remember { Nearby.getConnectionsClient(context) }
+    val serviceId = "com.nova.ai.share"
+    var status by remember { mutableStateOf("Ready — open NOVA Share on both devices.") }
+    var active by remember { mutableStateOf(false) }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedName by remember { mutableStateOf("") }
+    var pendingId by remember { mutableStateOf<String?>(null) }
+    var connectedId by remember { mutableStateOf<String?>(null) }
+    val endpoints = remember { mutableStateMapOf<String, String>() }
+    val pulse = rememberInfiniteTransition(label = "novaSharePulse")
+    val ring by pulse.animateFloat(0.8f, 1.08f,
+        infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "shareRing")
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        selectedUri = uri
+        selectedName = uri?.lastPathSegment ?: ""
+        if (uri != null) status = "File selected. Connect to a nearby NOVA device."
+    }
+    val permissionList = buildList {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            add(android.Manifest.permission.BLUETOOTH_SCAN)
+            add(android.Manifest.permission.BLUETOOTH_CONNECT)
+            add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
+        if (android.os.Build.VERSION.SDK_INT < 31) add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    }.toTypedArray()
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        status = if (result.values.all { it }) "Permissions granted. Tap Start nearby." else "Nearby permissions are required."
+    }
+    val payloadCallback = remember {
+        object : PayloadCallback() {
+            override fun onPayloadReceived(endpointId: String, payload: Payload) {
+                status = if (payload.type == Payload.Type.FILE) "A file is arriving from ${endpoints[endpointId] ?: "a NOVA device"}."
+                    else "A message was received."
+            }
+            override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
+                if (update.status == PayloadTransferUpdate.Status.SUCCESS) status = "Transfer completed."
+                if (update.status == PayloadTransferUpdate.Status.FAILURE) status = "Transfer failed."
+            }
+        }
+    }
+    val lifecycle = remember {
+        object : ConnectionLifecycleCallback() {
+            override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
+                endpoints[endpointId] = info.endpointName
+                pendingId = endpointId
+                status = "${info.endpointName} requests to connect. Approve or decline below."
+            }
+            override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+                if (result.status.isSuccess) {
+                    connectedId = endpointId
+                    pendingId = null
+                    status = "Connected to ${endpoints[endpointId] ?: "NOVA device"}."
+                } else status = "Connection was not established."
+            }
+            override fun onDisconnected(endpointId: String) {
+                if (connectedId == endpointId) connectedId = null
+                status = "Device disconnected."
+            }
+        }
+    }
+    val discovery = remember {
+        object : EndpointDiscoveryCallback() {
+            override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
+                endpoints[endpointId] = info.endpointName
+                client.requestConnection(deviceName, endpointId, lifecycle)
+            }
+            override fun onEndpointLost(endpointId: String) { endpoints.remove(endpointId) }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { client.stopAdvertising() }
+            runCatching { client.stopDiscovery() }
+            runCatching { client.stopAllEndpoints() }
+        }
+    }
+    PageHeading("NOVA Share", "An in-app sharing system between NOVA devices — not the Android share menu.")
+    Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(180.dp)) {
+            drawCircle(Color(0xFF70E6FF).copy(alpha = 0.12f), radius = size.minDimension * 0.48f * ring)
+            drawCircle(Color(0xFF70E6FF).copy(alpha = 0.7f), radius = size.minDimension * 0.36f * ring, style = Stroke(2.dp.toPx()))
+            drawCircle(Color(0xFF9A7BFF).copy(alpha = 0.8f), radius = size.minDimension * 0.22f, style = Stroke(2.dp.toPx()))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Outlined.Share, null, tint = Color(0xFF8FE8FF), modifier = Modifier.size(42.dp))
+            Text("NOVA", color = Color.White, fontWeight = FontWeight.Bold)
+            Text(if (active) "DISCOVERING" else "READY", color = Color(0xFF8FE8FF))
+        }
+    }
+    Text(status, color = Color.White)
+    if (pendingId != null) {
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF263A68))) {
+            Column(Modifier.padding(12.dp)) {
+                Text("${endpoints[pendingId] ?: "NOVA device"} wants to connect.", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { pendingId?.let { client.acceptConnection(it, payloadCallback) } }) { Text("Approve") }
+                    OutlinedButton(onClick = { pendingId?.let { client.rejectConnection(it) }; pendingId = null }) { Text("Decline") }
+                }
+            }
+        }
+    }
+    if (endpoints.isNotEmpty()) {
+        Text("Nearby NOVA devices", color = Color.White, fontWeight = FontWeight.Bold)
+        endpoints.forEach { (id, name) ->
+            Text("$name ${if (connectedId == id) "• Connected" else "• Found"}", color = Color(0xFFB8C7E8))
+        }
+    }
+    Button(onClick = { permissionLauncher.launch(permissionList) }, modifier = Modifier.fillMaxWidth()) { Text("Allow nearby access") }
+    Button(onClick = {
+        val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+        val discoveryOptions = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+        client.startAdvertising(deviceName, serviceId, lifecycle, advertising)
+            .addOnFailureListener { status = "Could not advertise: ${it.localizedMessage}" }
+        client.startDiscovery(serviceId, discovery, discoveryOptions)
+            .addOnSuccessListener { active = true; status = "Looking for nearby NOVA devices…" }
+            .addOnFailureListener { status = "Discovery failed: ${it.localizedMessage}" }
+    }, modifier = Modifier.fillMaxWidth()) { Text("Start nearby") }
+    OutlinedButton(onClick = { client.stopAdvertising(); client.stopDiscovery(); active = false; status = "Discovery stopped." },
+        modifier = Modifier.fillMaxWidth()) { Text("Stop") }
+    OutlinedButton(onClick = { picker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Outlined.AttachFile, null); Spacer(Modifier.width(8.dp)); Text(if (selectedName.isBlank()) "Choose photo, video or file" else selectedName)
+    }
+    Button(onClick = {
+        val id = connectedId
+        val uri = selectedUri
+        if (id == null || uri == null) status = "Connect to another NOVA app and choose a file first."
+        else runCatching {
+            val file = File(context.cacheDir, "nova-share-${System.currentTimeMillis()}")
+            context.contentResolver.openInputStream(uri)!!.use { input -> FileOutputStream(file).use { output -> input.copyTo(output) } }
+            client.sendPayload(id, Payload.fromFile(file))
+            status = "Sending file to NOVA…"
+        }.onFailure { status = "Unable to send: ${it.localizedMessage}" }
+    }, enabled = connectedId != null && selectedUri != null, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Outlined.Send, null); Spacer(Modifier.width(8.dp)); Text("Send inside NOVA")
+    }
+    Text("Both phones must have NOVA installed and nearby. The receiver must approve the connection. Nearby support depends on Android permissions and Google Play services.",
+        color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
 }
