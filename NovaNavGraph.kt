@@ -113,7 +113,7 @@ private fun ChatScreen() {
     var draft by remember { mutableStateOf("") }
     PageHeading("Chat", "A simple conversation area stored only while this screen is open.")
     LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(240.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(messages) { message -> InfoCard("Message", message) }
