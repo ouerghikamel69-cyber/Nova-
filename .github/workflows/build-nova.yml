@@ -122,6 +122,39 @@ jobs:
           grep -q 'createUserWithEmailAndPassword' "$TARGET"
           echo "Firebase email sign-in and account creation UI applied"
 
+      - name: Configure NOVA Share dependency and Android permissions
+        run: |
+          GRADLE="$PROJECT_DIR/app/build.gradle.kts"
+          python3 - "$GRADLE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          dep = 'implementation("com.google.android.gms:play-services-nearby:19.3.0")'
+          if dep not in s:
+              s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+          p.write_text(s)
+          PY
+          MANIFEST="$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          python3 - "$MANIFEST" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />',
+              '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+              '    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />',
+              '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />',
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />'
+          ]
+          for item in permissions:
+              name = item.split('name="')[1].split('"')[0]
+              if name not in s:
+                  s = s.replace('<application', item + '\\n    <application', 1)
+          p.write_text(s)
+          PY
+          grep -n 'play-services-nearby' "$GRADLE"
+          grep -n 'BLUETOOTH\|NEARBY_WIFI\|ACCESS_FINE_LOCATION' "$MANIFEST"
+
       - name: Apply conversational NOVA AI client and ViewModel
         run: |
           mkdir -p "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network"
