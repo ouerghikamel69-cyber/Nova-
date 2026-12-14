@@ -104,13 +104,13 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
   if (typeof mode !== 'string' || !allowedModes.has(mode)) {
     return res.status(400).json({ error: 'Unsupported AI mode.' });
   }
-  if (!Array.isArray(history) || history.length > 12) {
+  if (!Array.isArray(history) || history.length > 8) {
     return res.status(400).json({ error: 'Conversation history is invalid or too long.' });
   }
   const safeHistory = [];
   for (const turn of history) {
     if (!turn || !['user', 'model'].includes(turn.role) ||
-        typeof turn.text !== 'string' || !turn.text.trim() || turn.text.length > 4000) {
+        typeof turn.text !== 'string' || !turn.text.trim() || turn.text.length > 2000) {
       return res.status(400).json({ error: 'Conversation history contains an invalid message.' });
     }
     safeHistory.push({ role: turn.role, parts: [{ text: turn.text.trim() }] });
