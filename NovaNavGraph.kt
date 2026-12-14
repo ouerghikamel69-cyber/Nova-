@@ -7,11 +7,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.hilt.navigation.compose.hiltViewModel
-import com.nova.superapp.feature.ai.NovaAiViewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.nova.superapp.feature.ai.NovaAiViewModel
 
 enum class NovaDestination(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Outlined.Dashboard),
@@ -27,35 +30,108 @@ enum class NovaDestination(val route: String, val label: String, val icon: Image
 
 @Composable
 fun NovaAppShell() {
+    val auth = remember { FirebaseAuth.getInstance() }
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { currentUser = it.currentUser }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+    if (currentUser == null) {
+        LoginScreen(auth)
+        return
+    }
+    MainNovaWorkspace(auth, currentUser!!)
+}
+
+@Composable
+private fun LoginScreen(auth: FirebaseAuth) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var createAccount by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Text("NOVA", style = MaterialTheme.typography.displaySmall)
+        Spacer(Modifier.height(8.dp))
+        Text(if (createAccount) "Create your NOVA account" else "Sign in to continue",
+            style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(
+            value = email, onValueChange = { email = it.trim(); error = null },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Email") },
+            singleLine = true, enabled = !busy
+        )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it; error = null },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Password") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !busy
+        )
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = {
+                if (email.isBlank() || password.length < 6) {
+                    error = "Enter a valid email and a password with at least 6 characters."
+                } else {
+                    busy = true
+                    error = null
+                    val task = if (createAccount) auth.createUserWithEmailAndPassword(email, password)
+                               else auth.signInWithEmailAndPassword(email, password)
+                    task.addOnCompleteListener { result ->
+                        busy = false
+                        if (!result.isSuccessful) error =
+                            result.exception?.localizedMessage ?: "Authentication failed."
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy && email.isNotBlank() && password.length >= 6
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            else Text(if (createAccount) "Create account" else "Sign in")
+        }
+        TextButton(
+            onClick = { createAccount = !createAccount; error = null },
+            enabled = !busy, modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (createAccount) "I already have an account — Sign in"
+                 else "New to NOVA? Create account")
+        }
+        error?.let { Spacer(Modifier.height(8.dp)); Text(it, color = MaterialTheme.colorScheme.error) }
+        Spacer(Modifier.height(12.dp))
+        Text("Sign-in uses Firebase Authentication. Email/password sign-in must be enabled in Firebase.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     var selectedTab by remember { mutableStateOf(NovaDestination.HOME) }
     val primaryDestinations = listOf(
-        NovaDestination.HOME,
-        NovaDestination.AI,
-        NovaDestination.TRADING,
-        NovaDestination.CHAT,
-        NovaDestination.TOOLS
+        NovaDestination.HOME, NovaDestination.AI, NovaDestination.TRADING,
+        NovaDestination.CHAT, NovaDestination.TOOLS
     )
-
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                primaryDestinations.forEach { destination ->
-                    NavigationBarItem(
-                        selected = selectedTab == destination,
-                        onClick = { selectedTab = destination },
-                        icon = { Icon(destination.icon, contentDescription = destination.label) },
-                        label = { Text(destination.label) }
-                    )
-                }
+    Scaffold(bottomBar = {
+        NavigationBar {
+            primaryDestinations.forEach { destination ->
+                NavigationBarItem(
+                    selected = selectedTab == destination,
+                    onClick = { selectedTab = destination },
+                    icon = { Icon(destination.icon, contentDescription = destination.label) },
+                    label = { Text(destination.label) }
+                )
             }
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 18.dp, vertical = 16.dp)
-        ) {
+    }) { innerPadding ->
+        Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(user.email ?: "NOVA account", style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = { auth.signOut() }) { Text("Sign out") }
+            }
             when (selectedTab) {
                 NovaDestination.HOME -> HomeScreen()
                 NovaDestination.AI -> AiScreen()
@@ -81,46 +157,26 @@ private fun HomeScreen() {
 private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var prompt by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
-
     PageHeading("NOVA AI", "Ask a question and receive a response from the connected NOVA server.")
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
+    Card(Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp)) {
             Text("NOVA • AI ASSISTANT", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
-            Text(
-                "Connected AI workspace",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Authenticated AI workspace", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     Spacer(Modifier.height(14.dp))
-    OutlinedTextField(
-        value = prompt,
-        onValueChange = { prompt = it },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("اكتب سؤالك هنا / Ask NOVA") },
-        minLines = 3,
-        maxLines = 6,
-        enabled = !state.isLoading
-    )
+    OutlinedTextField(value = prompt, onValueChange = { prompt = it },
+        modifier = Modifier.fillMaxWidth(), label = { Text("اكتب سؤالك هنا / Ask NOVA") },
+        minLines = 3, maxLines = 6, enabled = !state.isLoading)
     Spacer(Modifier.height(10.dp))
-    Button(
-        onClick = {
-            viewModel.submitPrompt(prompt.trim())
-        },
-        modifier = Modifier.fillMaxWidth(),
-        enabled = prompt.isNotBlank() && !state.isLoading
-    ) {
+    Button(onClick = { viewModel.submitPrompt(prompt.trim()) }, modifier = Modifier.fillMaxWidth(),
+        enabled = prompt.isNotBlank() && !state.isLoading) {
         if (state.isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary)
             Spacer(Modifier.width(8.dp))
             Text("Connecting to NOVA…")
         } else {
@@ -131,7 +187,7 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     }
     Spacer(Modifier.height(14.dp))
     if (state.lastReply.isNotBlank()) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("NOVA response", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
@@ -140,15 +196,9 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
         }
     }
     state.errorMessage?.let { message ->
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-        ) {
-            Text(
-                message,
-                modifier = Modifier.padding(16.dp),
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
+        Card(Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Text(message, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onErrorContainer)
         }
     }
 }
@@ -163,32 +213,18 @@ private fun LearningScreen() {
 
 @Composable
 private fun ChatScreen() {
-    val messages = remember { mutableStateListOf("NOVA: Welcome. This is your local demo chat.") }
+    val messages = remember { mutableStateListOf("NOVA: Welcome. This conversation is stored only on this device.") }
     var draft by remember { mutableStateOf("") }
     PageHeading("Chat", "A simple conversation area stored only while this screen is open.")
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().height(240.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    LazyColumn(Modifier.fillMaxWidth().height(240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(messages) { message -> InfoCard("Message", message) }
     }
-    OutlinedTextField(
-        value = draft,
-        onValueChange = { draft = it },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Type a message") },
-        singleLine = true
-    )
+    OutlinedTextField(value = draft, onValueChange = { draft = it },
+        modifier = Modifier.fillMaxWidth(), label = { Text("Type a message") }, singleLine = true)
     Spacer(Modifier.height(8.dp))
-    Button(
-        onClick = {
-            if (draft.isNotBlank()) {
-                messages.add("You: ${draft.trim()}")
-                draft = ""
-            }
-        },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Add message") }
+    Button(onClick = {
+        if (draft.isNotBlank()) { messages.add("You: ${draft.trim()}"); draft = "" }
+    }, modifier = Modifier.fillMaxWidth()) { Text("Add message") }
 }
 
 @Composable
@@ -203,14 +239,15 @@ private fun ToolsScreen() {
 private fun PageHeading(title: String, subtitle: String) {
     Text(title, style = MaterialTheme.typography.headlineMedium)
     Spacer(Modifier.height(6.dp))
-    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(subtitle, style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(18.dp))
 }
 
 @Composable
 private fun InfoCard(title: String, description: String) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(5.dp))
             Text(description, style = MaterialTheme.typography.bodyMedium)
