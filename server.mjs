@@ -82,10 +82,17 @@ async function requireFirebaseUser(req, res, next) {
   const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
   if (!match) return res.status(401).json({ error: 'A Firebase sign-in token is required.' });
   try {
-    req.firebaseUser = await getAuth().verifyIdToken(match[1], true);
+    // Verify the signed Firebase ID token and expiry. Avoid the extra
+    // revocation lookup here, which requires additional IAM permissions.
+    req.firebaseUser = await getAuth().verifyIdToken(match[1]);
     return next();
-  } catch {
-    return res.status(401).json({ error: 'Your sign-in session is invalid or expired.' });
+  } catch (error) {
+    // Log only the Firebase error code/message; never log the bearer token.
+    console.error('Firebase ID token verification failed:', JSON.stringify({
+      code: error?.code || null,
+      message: String(error?.message || 'unknown').slice(0, 240)
+    }));
+    return res.status(401).json({ error: 'Firebase sign-in could not be verified. Please sign out and sign in again.' });
   }
 }
 
