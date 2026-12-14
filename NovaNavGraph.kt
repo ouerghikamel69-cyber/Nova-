@@ -1,6 +1,14 @@
 package com.nova.superapp.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -30,6 +38,15 @@ enum class NovaDestination(val route: String, val label: String, val icon: Image
 
 @Composable
 fun NovaAppShell() {
+    var introComplete by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(2300)
+        introComplete = true
+    }
+    if (!introComplete) {
+        NovaIntroScreen()
+        return
+    }
     val auth = remember { FirebaseAuth.getInstance() }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     DisposableEffect(auth) {
@@ -42,6 +59,100 @@ fun NovaAppShell() {
         return
     }
     MainNovaWorkspace(auth, currentUser!!)
+}
+
+
+@Composable
+private fun NovaIntroScreen() {
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val alpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(850),
+        label = "introAlpha"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.72f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 150f),
+        label = "introScale"
+    )
+    val pulseTransition = rememberInfiniteTransition(label = "novaPulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "logoPulse"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF070B19),
+                        Color(0xFF111735),
+                        Color(0xFF241447),
+                        Color(0xFF080D20)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.graphicsLayer {
+                this.alpha = alpha
+                scaleX = scale * pulse
+                scaleY = scale * pulse
+            }
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(116.dp)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF71E7FF), Color(0xFF8B72FF), Color(0xFFD18BFF))
+                        ),
+                        shape = MaterialTheme.shapes.extraLarge
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "N",
+                    color = Color(0xFF080D20),
+                    style = MaterialTheme.typography.displayLarge,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                "N O V A",
+                color = Color.White,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "A NEW SPACE TO CREATE",
+                color = Color(0xFFB9C8F5),
+                style = MaterialTheme.typography.labelMedium,
+                letterSpacing = androidx.compose.ui.unit.sp(2.4f),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(34.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = Color(0xFF82E8FF),
+                strokeWidth = 2.dp
+            )
+        }
+    }
 }
 
 @Composable
