@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.nova.superapp.feature.ai.NovaAiViewModel
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -76,27 +78,79 @@ private fun HomeScreen() {
 }
 
 @Composable
-private fun AiScreen() {
+private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var prompt by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("Your AI workspace is ready. Backend connection will be enabled in a later update.") }
-    PageHeading("AI Assistant", "A workspace for questions, explanations and ideas.")
+    val state by viewModel.uiState.collectAsState()
+
+    PageHeading("NOVA AI", "Ask a question and receive a response from the connected NOVA server.")
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("NOVA • AI ASSISTANT", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Connected AI workspace",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
     OutlinedTextField(
         value = prompt,
         onValueChange = { prompt = it },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("Write your question") },
-        minLines = 3
+        label = { Text("اكتب سؤالك هنا / Ask NOVA") },
+        minLines = 3,
+        maxLines = 6,
+        enabled = !state.isLoading
     )
     Spacer(Modifier.height(10.dp))
     Button(
         onClick = {
-            result = if (prompt.isBlank()) "Write a question first."
-            else "Your question is saved in this demo screen. Live AI replies are not connected yet."
+            viewModel.submitPrompt(prompt.trim())
         },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Send") }
+        modifier = Modifier.fillMaxWidth(),
+        enabled = prompt.isNotBlank() && !state.isLoading
+    ) {
+        if (state.isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Connecting to NOVA…")
+        } else {
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Send to NOVA AI")
+        }
+    }
     Spacer(Modifier.height(14.dp))
-    InfoCard("Assistant", result)
+    if (state.lastReply.isNotBlank()) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text("NOVA response", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(state.lastReply, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+    state.errorMessage?.let { message ->
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+        ) {
+            Text(
+                message,
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
 }
 
 @Composable
