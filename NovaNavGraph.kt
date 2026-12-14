@@ -427,19 +427,57 @@ private fun LearningScreen() {
 }
 
 @Composable
-private fun ChatScreen() {
-    val messages = remember { mutableStateListOf("NOVA: Welcome. This conversation is stored only on this device.") }
+private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
+    val messages = remember { mutableStateListOf("NOVA: Welcome. Ask a question and NOVA AI will reply.") }
     var draft by remember { mutableStateOf("") }
-    PageHeading("Chat", "A simple conversation area stored only while this screen is open.")
-    LazyColumn(Modifier.fillMaxWidth().height(240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(messages) { message -> InfoCard("Message", message) }
+    val state by viewModel.uiState.collectAsState()
+
+    LaunchedEffect(state.lastReply) {
+        if (state.lastReply.isNotBlank()) messages.add("NOVA: ${state.lastReply}")
     }
-    OutlinedTextField(value = draft, onValueChange = { draft = it },
-        modifier = Modifier.fillMaxWidth(), label = { Text("Type a message") }, singleLine = true)
+    LaunchedEffect(state.errorMessage) {
+        state.errorMessage?.let { messages.add("NOVA: ${it}") }
+    }
+
+    PageHeading("NOVA Chat", "Interactive AI conversation. Messages are sent securely to the NOVA server.")
+    LazyColumn(
+        Modifier.fillMaxWidth().weight(1f, fill = false),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(messages) { message -> InfoCard("Conversation", message) }
+    }
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { draft = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Write a message to NOVA") },
+        minLines = 2,
+        maxLines = 4,
+        enabled = !state.isLoading
+    )
     Spacer(Modifier.height(8.dp))
-    Button(onClick = {
-        if (draft.isNotBlank()) { messages.add("You: ${draft.trim()}"); draft = "" }
-    }, modifier = Modifier.fillMaxWidth()) { Text("Add message") }
+    Button(
+        onClick = {
+            val message = draft.trim()
+            if (message.isNotEmpty()) {
+                messages.add("You: ${message}")
+                draft = ""
+                viewModel.submitPrompt(message, "chat")
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = draft.isNotBlank() && !state.isLoading
+    ) {
+        if (state.isLoading) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("NOVA is replying…")
+        } else {
+            Icon(Icons.Outlined.Send, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Send")
+        }
+    }
 }
 
 @Composable
