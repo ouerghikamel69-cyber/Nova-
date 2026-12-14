@@ -39,6 +39,17 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.nova.superapp.feature.ai.NovaAiViewModel
+import com.nova.superapp.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import com.nova.superapp.data.network.NovaChatTurn
 import kotlinx.coroutines.delay
 import android.net.Uri
@@ -710,65 +721,279 @@ private fun InfoCard(title: String, description: String) {
 }
 
 
+private val novaSocialHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+}
+
+private suspend fun novaBackendRequest(
+    path: String,
+    method: String = "GET",
+    body: JSONObject? = null,
+    authenticated: Boolean = true
+): JSONObject {
+    val builder = Request.Builder()
+        .url(BuildConfig.NOVA_API_BASE_URL.trimEnd('/') + path)
+        .header("Accept", "application/json")
+    if (authenticated) {
+        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+            ?: throw IllegalStateException("Please sign in again.")
+        builder.header("Authorization", "Bearer $token")
+    }
+    val jsonType = "application/json; charset=utf-8".toMediaType()
+    val requestBody = body?.toString()?.toRequestBody(jsonType)
+    when (method) {
+        "POST" -> builder.post(requestBody ?: "{}".toRequestBody(jsonType))
+        "DELETE" -> builder.delete(requestBody)
+        else -> builder.get()
+    }
+    return withContext(Dispatchers.IO) {
+        novaSocialHttpClient.newCall(builder.build()).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            if (!response.isSuccessful) {
+                throw IllegalStateException(json.optString("error").ifBlank { "Server error (${response.code})." })
+            }
+            json
+        }
+    }
+}
+
 @Composable
 private fun SocialScreen() {
-    data class Post(val author: String, val body: String, val likes: Int = 0, val liked: Boolean = false)
-    val posts = remember { mutableStateListOf(
-        Post("NOVA Community", "Welcome to NOVA Social. Share ideas and creative work respectfully."),
-        Post("Learning Space", "What new skill are you exploring this week?")
-    ) }
+    data class Post(
+        val id: String,
+        val author: String,
+        val text: String,
+        val likes: Int,
+        val liked: Boolean,
+        val mine: Boolean
+    )
+    val posts = remember { mutableStateListOf<Post>() }
+    val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
-    PageHeading("NOVA Social", "A community feed for ideas and creativity.")
-    OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(),
-        label = { Text("Write a post") }, minLines = 2, maxLines = 4)
-    Button(onClick = { if (draft.isNotBlank()) { posts.add(0, Post("You", draft.trim())); draft = "" } },
-        enabled = draft.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Publish post") }
-    posts.forEachIndexed { index, post ->
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(post.author, color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
-                Text(post.body, color = Color.White)
-                TextButton(onClick = { posts[index] = post.copy(likes = post.likes + if (post.liked) -1 else 1, liked = !post.liked) }) {
-                    Icon(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null)
-                    Text("  ${post.likes} likes")
+    var loading by remember { mutableStateOf(true) }
+    var posting by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Loading NOVA Social…") }
+
+    fun readPosts(json: JSONObject) {
+        val array = json.optJSONArray("posts") ?: JSONArray()
+        val loaded = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(Post(
+                    id = item.optString("id"),
+                    author = item.optString("author", "NOVA member"),
+                    text = item.optString("text"),
+                    likes = item.optInt("likes"),
+                    liked = item.optBoolean("liked"),
+                    mine = item.optBoolean("mine")
+                ))
+            }
+        }
+        posts.clear()
+        posts.addAll(loaded)
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { novaBackendRequest("/api/social/posts") }
+            .onSuccess { readPosts(it); message = if (posts.isEmpty()) "Be the first to share something positive." else "" }
+            .onFailure { message = it.message ?: "Could not load the feed." }
+        loading = false
+    }
+
+    PageHeading("NOVA Social", "A shared community feed for ideas and creativity.")
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { if (it.length <= 1200) draft = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Write a post") },
+        placeholder = { Text("Share an idea with the NOVA community…") },
+        minLines = 2,
+        maxLines = 5
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("${draft.length}/1200", color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
+        Button(
+            enabled = draft.isNotBlank() && !posting,
+            onClick = {
+                val textToPost = draft.trim()
+                scope.launch {
+                    posting = true
+                    runCatching {
+                        novaBackendRequest("/api/social/posts", "POST", JSONObject().put("text", textToPost))
+                    }.onSuccess {
+                        draft = ""
+                        runCatching { novaBackendRequest("/api/social/posts") }
+                            .onSuccess { readPosts(it); message = "" }
+                            .onFailure { message = it.message ?: "Post published, but feed refresh failed." }
+                    }.onFailure { message = it.message ?: "Could not publish your post." }
+                    posting = false
+                }
+            }
+        ) { Text(if (posting) "Publishing…" else "Publish") }
+    }
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (message.isNotBlank()) {
+        Text(message, color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
+        if (!loading) TextButton(onClick = {
+            scope.launch {
+                loading = true
+                runCatching { novaBackendRequest("/api/social/posts") }
+                    .onSuccess { readPosts(it); message = if (posts.isEmpty()) "Be the first to share something positive." else "" }
+                    .onFailure { message = it.message ?: "Could not refresh the feed." }
+                loading = false
+            }
+        }) { Text("Refresh feed") }
+    }
+    posts.forEach { post ->
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AccountCircle, null, tint = Color(0xFF8FE8FF))
+                    Spacer(Modifier.width(8.dp))
+                    Text(post.author, color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
+                }
+                Text(post.text, color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            runCatching {
+                                novaBackendRequest("/api/social/posts/${post.id}/like", "POST", JSONObject())
+                            }.onSuccess {
+                                val index = posts.indexOfFirst { it.id == post.id }
+                                if (index >= 0) {
+                                    val nowLiked = it.optBoolean("liked")
+                                    posts[index] = post.copy(
+                                        liked = nowLiked,
+                                        likes = (post.likes + if (nowLiked) 1 else -1).coerceAtLeast(0)
+                                    )
+                                }
+                            }.onFailure { message = it.message ?: "Could not update like." }
+                        }
+                    }) {
+                        Icon(
+                            if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                            null,
+                            tint = if (post.liked) Color(0xFFFF8AA8) else Color(0xFFB8C7E8)
+                        )
+                        Text("  ${post.likes} likes")
+                    }
+                    if (post.mine) Text("Your post", color = Color(0xFFB8C7E8), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
     }
-    Text("This first feed stores posts on this device only; shared accounts and cloud sync are not connected yet.",
-        color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
+    Text(
+        "Please keep posts respectful. Do not share private information, passwords or contact details.",
+        color = Color(0xFFB8C7E8),
+        style = MaterialTheme.typography.bodySmall
+    )
 }
 
 @Composable
 private fun StoreScreen() {
-    val products = listOf("NOVA Theme Pack" to "Free", "Creator Icons" to "Free", "Study Planner" to "Free", "Wallpaper Set" to "Free")
+    data class Product(val id: String, val name: String, val category: String, val description: String, val price: Int)
+    val products = remember { mutableStateListOf<Product>() }
     val cart = remember { mutableStateListOf<String>() }
-    PageHeading("NOVA Store", "Explore digital collections. No payments or purchases are enabled.")
-    Text("Your demo cart: ${cart.size} items", color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
-    products.forEach { (name, price) ->
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Inventory2, null, tint = Color(0xFF8FE8FF), modifier = Modifier.size(32.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) { Text(name, color = Color.White); Text(price, color = Color(0xFFB8C7E8)) }
-                Button(onClick = { cart.add(name) }) { Text("Add") }
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("All") }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf("Loading NOVA Store…") }
+
+    LaunchedEffect(Unit) {
+        runCatching { novaBackendRequest("/api/store/products", authenticated = false) }
+            .onSuccess { json ->
+                val array = json.optJSONArray("products") ?: JSONArray()
+                products.clear()
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    products.add(Product(
+                        item.optString("id"), item.optString("name"),
+                        item.optString("category"), item.optString("description"),
+                        item.optInt("price")
+                    ))
+                }
+                message = if (products.isEmpty()) "No products are available yet." else ""
+            }
+            .onFailure { message = it.message ?: "Store is temporarily unavailable." }
+        loading = false
+    }
+
+    val categories = listOf("All") + products.map { it.category }.distinct()
+    val visibleProducts = products.filter {
+        (category == "All" || it.category == category) &&
+            (query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true))
+    }
+    PageHeading("NOVA Store", "Discover digital resources and creator collections.")
+    OutlinedTextField(
+        value = query, onValueChange = { query = it },
+        modifier = Modifier.fillMaxWidth(), label = { Text("Search the store") },
+        singleLine = true
+    )
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        categories.forEach { item ->
+            FilterChip(selected = category == item, onClick = { category = item }, label = { Text(item) })
+        }
+    }
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF263A68))
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Your collection", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("${cart.size} item(s) selected", color = Color(0xFFB8C7E8))
+            }
+            TextButton(onClick = { cart.clear() }, enabled = cart.isNotEmpty()) { Text("Clear") }
+        }
+    }
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (message.isNotBlank()) Text(message, color = Color(0xFFB8C7E8))
+    visibleProducts.forEach { product ->
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Inventory2, null, tint = Color(0xFF8FE8FF), modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(product.name, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(product.category, color = Color(0xFF8FE8FF), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text("FREE", color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
+                }
+                Text(product.description, color = Color(0xFFB8C7E8))
+                OutlinedButton(
+                    onClick = {
+                        if (cart.contains(product.id)) cart.remove(product.id) else cart.add(product.id)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        if (cart.contains(product.id)) Icons.Outlined.CheckCircle else Icons.Outlined.AddShoppingCart,
+                        null
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (cart.contains(product.id)) "Added to collection" else "Add to collection")
+                }
             }
         }
     }
-    if (cart.isNotEmpty()) OutlinedButton(onClick = { cart.clear() }, modifier = Modifier.fillMaxWidth()) { Text("Clear cart") }
-}
-
-@Composable
-private fun WalletScreen() {
-    PageHeading("NOVA Wallet", "Demo wallet only. It is not connected to a bank and cannot hold or transfer real money.")
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF263A68))) {
-        Column(Modifier.padding(20.dp)) {
-            Text("DEMO BALANCE", color = Color(0xFFB8C7E8))
-            Text("1,250 NOVA", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Simulated credits • No cash value", color = Color(0xFFB8C7E8))
-        }
-    }
-    InfoCard("Activity", "Practice credit  +750 NOVA\nWelcome credit  +500 NOVA")
+    Text(
+        "These are free digital items. No payment or real-money checkout is enabled.",
+        color = Color(0xFFB8C7E8),
+        style = MaterialTheme.typography.bodySmall
+    )
 }
 
 @Composable
