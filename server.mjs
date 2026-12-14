@@ -69,7 +69,8 @@ app.get('/health', (_req, res) => {
   res.status(200).json({
     ok: true,
     firebaseAdminConfigured: firebaseAdminReady(),
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY)
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    aiModel: 'gemini-3.5-flash-lite'
   });
 });
 
@@ -217,7 +218,7 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
       { role: 'user', parts: [{ text: prompt.trim() }] }
     ];
     const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+      model: 'gemini-3.5-flash-lite',
       contents,
       config: {
         systemInstruction:
@@ -235,7 +236,7 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
     }
     return res.status(200).json({ reply });
   } catch (error) {
-    console.error('AI request failed:', error.message);
+    console.error('AI request failed:', JSON.stringify({ name: error?.name || 'Error', status: error?.status || error?.error?.code || null, message: String(error?.message || 'unknown').slice(0, 400) }));
     return res.status(502).json({ error: 'NOVA AI is temporarily unavailable. Please try again.' });
   }
 });
