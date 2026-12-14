@@ -16,8 +16,6 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '32kb', strict: true }));
 
-// Small in-process limiter. Limits reset on restart and are shared only within
-// this server instance; use a shared store if NOVA later runs multiple instances.
 const requestBuckets = new Map();
 function rateLimit({ windowMs, max, keyFor, message }) {
   return (req, res, next) => {
@@ -29,14 +27,11 @@ function rateLimit({ windowMs, max, keyFor, message }) {
       requestBuckets.set(key, bucket);
     }
     bucket.count += 1;
-
-    // Keep memory bounded by removing expired buckets during incoming requests.
     if (requestBuckets.size > 5000) {
       for (const [bucketKey, value] of requestBuckets) {
         if (now >= value.resetAt) requestBuckets.delete(bucketKey);
       }
     }
-
     if (bucket.count > max) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
       return res.status(429).json({ error: message });
@@ -46,27 +41,20 @@ function rateLimit({ windowMs, max, keyFor, message }) {
 }
 
 const authAttemptLimit = rateLimit({
-  windowMs: 60_000,
-  max: 60,
-  keyFor: req => 'ip:' + req.ip,
+  windowMs: 60_000, max: 60, keyFor: req => 'ip:' + req.ip,
   message: 'Too many requests. Please wait a minute and try again.'
 });
 const userAiLimit = rateLimit({
-  windowMs: 60_000,
-  max: 20,
-  keyFor: req => 'uid:' + req.firebaseUser.uid,
+  windowMs: 60_000, max: 20, keyFor: req => 'uid:' + req.firebaseUser.uid,
   message: 'NOVA AI usage limit reached. Please wait a minute and try again.'
 });
 
-// Firebase Admin credentials must be stored as a private Render environment variable.
-// Never put the service-account JSON in GitHub or in the Android app.
 function firebaseAdminReady() {
   if (getApps().length) return true;
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!raw) return false;
   try {
-    const serviceAccount = JSON.parse(raw);
-    initializeApp({ credential: cert(serviceAccount) });
+    initializeApp({ credential: cert(JSON.parse(raw)) });
     return true;
   } catch (error) {
     console.error('Firebase Admin configuration is invalid:', error.message);
@@ -74,32 +62,23 @@ function firebaseAdminReady() {
   }
 }
 
-app.get('/', (_req, res) => {
-  res.status(200).type('text/plain').send('NOVA Backend is running');
-});
+app.get('/', (_req, res) => res.status(200).type('text/plain').send('NOVA Backend is running'));
 
 app.get('/health', (_req, res) => {
-  const firebaseAdminConfigured = firebaseAdminReady();
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
   res.status(200).json({
     ok: true,
-    firebaseAdminConfigured,
-    geminiConfigured
+    firebaseAdminConfigured: firebaseAdminReady(),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY)
   });
 });
 
-// Verify Firebase ID tokens on all private API routes.
 async function requireFirebaseUser(req, res, next) {
   if (!firebaseAdminReady()) {
     return res.status(503).json({ error: 'Authentication service is not configured.' });
   }
-
   const authorization = req.headers.authorization || '';
-  const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
-  if (!match) {
-    return res.status(401).json({ error: 'A Firebase sign-in token is required.' });
-  }
-
+  const match = authorization.match(/^Bearer\\s+([^\\s]+)$/i);
+  if (!match) return res.status(401).json({ error: 'A Firebase sign-in token is required.' });
   try {
     req.firebaseUser = await getAuth().verifyIdToken(match[1], true);
     return next();
@@ -117,16 +96,24 @@ const modeInstructions = {
 };
 
 app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, async (req, res) => {
-  const { prompt, mode = 'general' } = req.body ?? {};
-
+  const { prompt, mode = 'general', history = [] } = req.body ?? {};
   if (typeof prompt !== 'string' || !prompt.trim()) {
     return res.status(400).json({ error: 'Prompt is required.' });
   }
-  if (prompt.length > 8000) {
-    return res.status(413).json({ error: 'Prompt is too long.' });
-  }
+  if (prompt.length > 8000) return res.status(413).json({ error: 'Prompt is too long.' });
   if (typeof mode !== 'string' || !allowedModes.has(mode)) {
     return res.status(400).json({ error: 'Unsupported AI mode.' });
+  }
+  if (!Array.isArray(history) || history.length > 12) {
+    return res.status(400).json({ error: 'Conversation history is invalid or too long.' });
+  }
+  const safeHistory = [];
+  for (const turn of history) {
+    if (!turn || !['user', 'model'].includes(turn.role) ||
+        typeof turn.text !== 'string' || !turn.text.trim() || turn.text.length > 4000) {
+      return res.status(400).json({ error: 'Conversation history contains an invalid message.' });
+    }
+    safeHistory.push({ role: turn.role, parts: [{ text: turn.text.trim() }] });
   }
   if (!process.env.GEMINI_API_KEY) {
     return res.status(503).json({ error: 'AI service is not configured.' });
@@ -134,15 +121,21 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
 
   try {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const contents = [
+      ...safeHistory,
+      { role: 'user', parts: [{ text: prompt.trim() }] }
+    ];
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
-      contents: prompt.trim(),
+      contents,
       config: {
         systemInstruction:
-          'You are NOVA AI. Give concise, accurate, age-appropriate educational help. ' +
-          'For markets, explain concepts and risks for learning only; do not place trades, ' +
-          'recommend specific investments, or request payment or account credentials. ' +
-          modeInstructions[mode]
+          'You are NOVA AI, a helpful conversational assistant. Respond naturally and clearly, ' +
+          'remember the conversation context supplied in the messages, ask a brief clarifying ' +
+          'question when needed, and adapt to the user language (Arabic, French, or English). ' +
+          'Be accurate, transparent about uncertainty, and age-appropriate. For markets, explain ' +
+          'concepts and risks for learning only; do not place trades, recommend specific investments, ' +
+          'or request payment or account credentials. ' + modeInstructions[mode]
       }
     });
     const reply = response.text ?? '';
@@ -156,7 +149,6 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
   }
 });
 
-// Return JSON for malformed JSON and oversized request bodies instead of HTML stack traces.
 app.use((error, _req, res, _next) => {
   if (error?.type === 'entity.too.large') {
     return res.status(413).json({ error: 'Request body is too large.' });
@@ -169,6 +161,4 @@ app.use((error, _req, res, _next) => {
 });
 
 const port = Number(process.env.PORT || 10000);
-app.listen(port, '0.0.0.0', () => {
-  console.log(`NOVA Backend listening on port ${port}`);
-});
+app.listen(port, '0.0.0.0', () => console.log(`NOVA Backend listening on port ${port}`));
