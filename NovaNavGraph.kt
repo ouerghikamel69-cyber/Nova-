@@ -36,6 +36,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.nova.superapp.feature.ai.NovaAiViewModel
+import com.nova.superapp.data.network.NovaChatTurn
 import kotlinx.coroutines.delay
 
 enum class NovaDestination(val route: String, val label: String, val icon: ImageVector) {
@@ -373,63 +374,47 @@ private fun HomeScreen() {
 private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var prompt by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
-    PageHeading("NOVA AI", "Ask a question and receive a response from the connected NOVA server.")
+    PageHeading("NOVA AI", "A conversational assistant that follows the context of your discussion.")
     Card(Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp)) {
             Text("NOVA • AI ASSISTANT", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(6.dp))
-            Text("Authenticated AI workspace", style = MaterialTheme.typography.bodySmall,
+            Text("Your recent messages give NOVA context for its next reply.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    Spacer(Modifier.height(14.dp))
-    OutlinedTextField(value = prompt, onValueChange = { prompt = it },
-        modifier = Modifier.fillMaxWidth(), label = { Text("اكتب سؤالك هنا / Ask NOVA") },
-        minLines = 3, maxLines = 6, enabled = !state.isLoading,
-        textStyle = LocalTextStyle.current.copy(
-            fontSize = 16.sp,
-            lineHeight = 24.sp,
-            textDirection = TextDirection.Content
-        ))
-    Spacer(Modifier.height(10.dp))
-    Button(onClick = { viewModel.submitPrompt(prompt.trim()) }, modifier = Modifier.fillMaxWidth(),
-        enabled = prompt.isNotBlank() && !state.isLoading) {
-        if (state.isLoading) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text("Connecting to NOVA…")
-        } else {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Send to NOVA AI")
-        }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { viewModel.clearConversation() },
+            enabled = state.messages.isNotEmpty() && !state.isLoading) { Text("New conversation") }
     }
-    Spacer(Modifier.height(14.dp))
-    if (state.lastReply.isNotBlank()) {
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("NOVA response", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    state.lastReply,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 26.sp,
-                        textDirection = TextDirection.Content
-                    ),
-                    textAlign = TextAlign.Start
-                )
-            }
+    LazyColumn(
+        Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 350.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(state.messages) { message ->
+            InfoCard(if (message.role == "user") "You" else "NOVA", message.text)
         }
+        if (state.isLoading) item { InfoCard("NOVA", "Thinking…") }
+    }
+    Spacer(Modifier.height(10.dp))
+    OutlinedTextField(value = prompt, onValueChange = { prompt = it },
+        modifier = Modifier.fillMaxWidth(), label = { Text("اكتب رسالتك / Message NOVA") },
+        minLines = 2, maxLines = 5, enabled = !state.isLoading,
+        textStyle = LocalTextStyle.current.copy(
+            fontSize = 16.sp, lineHeight = 24.sp, textDirection = TextDirection.Content
+        ))
+    Spacer(Modifier.height(8.dp))
+    Button(onClick = { viewModel.submitPrompt(prompt, "general"); prompt = "" },
+        modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !state.isLoading) {
+        if (state.isLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        else Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Send")
     }
     state.errorMessage?.let { message ->
-        Card(Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-            Text(message, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onErrorContainer)
-        }
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -443,46 +428,29 @@ private fun LearningScreen() {
 
 @Composable
 private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
-    val messages = remember { mutableStateListOf("NOVA: Welcome. Ask a question and NOVA AI will reply.") }
     var draft by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
-
-    LaunchedEffect(state.lastReply) {
-        if (state.lastReply.isNotBlank()) messages.add("NOVA: ${state.lastReply}")
+    PageHeading("NOVA Chat", "Continue a natural conversation with recent context.")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { viewModel.clearConversation() },
+            enabled = state.messages.isNotEmpty() && !state.isLoading) { Text("New chat") }
     }
-    LaunchedEffect(state.errorMessage) {
-        state.errorMessage?.let { messages.add("NOVA: ${it}") }
-    }
-
-    PageHeading("NOVA Chat", "Interactive AI conversation. Messages are sent securely to the NOVA server.")
     LazyColumn(
-        Modifier.fillMaxWidth().height(260.dp),
+        Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 390.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(messages) { message -> InfoCard("Conversation", message) }
+        items(state.messages) { message ->
+            InfoCard(if (message.role == "user") "You" else "NOVA AI", message.text)
+        }
+        if (state.isLoading) item { InfoCard("NOVA AI", "Thinking…") }
     }
-    OutlinedTextField(
-        value = draft,
-        onValueChange = { draft = it },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Write a message to NOVA") },
-        minLines = 2,
-        maxLines = 4,
-        enabled = !state.isLoading
-    )
+    Spacer(Modifier.height(10.dp))
+    OutlinedTextField(value = draft, onValueChange = { draft = it },
+        modifier = Modifier.fillMaxWidth(), label = { Text("Write a message to NOVA") },
+        minLines = 2, maxLines = 4, enabled = !state.isLoading)
     Spacer(Modifier.height(8.dp))
-    Button(
-        onClick = {
-            val message = draft.trim()
-            if (message.isNotEmpty()) {
-                messages.add("You: ${message}")
-                draft = ""
-                viewModel.submitPrompt(message, "general")
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-        enabled = draft.isNotBlank() && !state.isLoading
-    ) {
+    Button(onClick = { viewModel.submitPrompt(draft, "general"); draft = "" },
+        modifier = Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && !state.isLoading) {
         if (state.isLoading) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
@@ -492,6 +460,10 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
             Spacer(Modifier.width(8.dp))
             Text("Send")
         }
+    }
+    state.errorMessage?.let { message ->
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = MaterialTheme.colorScheme.error)
     }
 }
 
