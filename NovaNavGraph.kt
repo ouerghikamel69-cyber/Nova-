@@ -7,6 +7,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.*
@@ -279,7 +283,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                         }
                     },
                     icon = { Icon(destination.icon, contentDescription = destination.label) },
-                    label = { Text(destination.label) }
+                    label = { Text(localizedDestinationLabel(destination, appLanguage.value)) }
                 )
             }
         }
@@ -295,27 +299,62 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = { auth.signOut() }) { Text("Sign out") }
             }
-            when (selectedTab) {
-                NovaDestination.HOME -> HomeScreen()
-                NovaDestination.AI -> AiScreen()
-                NovaDestination.TRADING -> LearningScreen()
-                NovaDestination.CHAT -> ChatScreen()
-                NovaDestination.TOOLS -> ToolsScreen(
-                    soundEnabled = soundEnabled,
-                    onSoundChange = {
-                        soundEnabled = it
-                        prefs.edit().putBoolean("sound_enabled", it).apply()
-                    },
-                    language = appLanguage.value,
-                    onLanguageChange = {
-                        appLanguage.value = it
-                        prefs.edit().putString("language", it).apply()
-                    }
-                )
-                else -> HomeScreen()
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                label = "novaTabTransition"
+            ) { destination ->
+                when (destination) {
+                    NovaDestination.HOME -> HomeScreen()
+                    NovaDestination.AI -> AiScreen()
+                    NovaDestination.TRADING -> LearningScreen()
+                    NovaDestination.CHAT -> ChatScreen()
+                    NovaDestination.TOOLS -> ToolsScreen(
+                        soundEnabled = soundEnabled,
+                        onSoundChange = {
+                            soundEnabled = it
+                            prefs.edit().putBoolean("sound_enabled", it).apply()
+                        },
+                        language = appLanguage.value,
+                        onLanguageChange = {
+                            appLanguage.value = it
+                            prefs.edit().putString("language", it).apply()
+                        }
+                    )
+                    else -> HomeScreen()
+                }
             }
         }
         }
+    }
+}
+
+
+private fun localizedDestinationLabel(destination: NovaDestination, language: String): String {
+    return when (language) {
+        "العربية" -> when (destination) {
+            NovaDestination.HOME -> "الرئيسية"
+            NovaDestination.AI -> "الذكاء الاصطناعي"
+            NovaDestination.TRADING -> "التعلّم"
+            NovaDestination.SOCIAL -> "اجتماعي"
+            NovaDestination.CHAT -> "الدردشة"
+            NovaDestination.NEWS -> "الأخبار"
+            NovaDestination.MARKET -> "السوق"
+            NovaDestination.TOOLS -> "الإعدادات"
+            NovaDestination.PROFILE -> "الملف الشخصي"
+        }
+        "Français" -> when (destination) {
+            NovaDestination.HOME -> "Accueil"
+            NovaDestination.AI -> "IA"
+            NovaDestination.TRADING -> "Apprendre"
+            NovaDestination.SOCIAL -> "Social"
+            NovaDestination.CHAT -> "Discussion"
+            NovaDestination.NEWS -> "Actualités"
+            NovaDestination.MARKET -> "Marché"
+            NovaDestination.TOOLS -> "Réglages"
+            NovaDestination.PROFILE -> "Profil"
+        }
+        else -> destination.label
     }
 }
 
