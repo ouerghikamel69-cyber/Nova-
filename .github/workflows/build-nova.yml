@@ -44,6 +44,15 @@ jobs:
           fi
           echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> "$GITHUB_ENV"
 
+      - name: Inspect Firebase and API Android wiring
+        run: |
+          echo "=== Firebase/API references ==="
+          grep -R -n -E "FirebaseAuth|NOVA_API_BASE_URL|buildConfigField|firebase-auth|NovaAiViewModel|NovaApiClient" "$PROJECT_DIR/app" --include='*.kt' --include='*.gradle' --include='*.gradle.kts' | head -100 || true
+          echo "=== App Gradle configuration ==="
+          for f in "$PROJECT_DIR/app/build.gradle" "$PROJECT_DIR/app/build.gradle.kts"; do
+            if [ -f "$f" ]; then sed -n '1,240p' "$f"; fi
+          done
+
       - name: Install Firebase Android configuration
         run: |
           if [ -f google-services.json ]; then
