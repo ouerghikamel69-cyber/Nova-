@@ -441,7 +441,7 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
 
     PageHeading("NOVA Chat", "Interactive AI conversation. Messages are sent securely to the NOVA server.")
     LazyColumn(
-        Modifier.fillMaxWidth().weight(1f, fill = false),
+        Modifier.fillMaxWidth().height(260.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(messages) { message -> InfoCard("Conversation", message) }
