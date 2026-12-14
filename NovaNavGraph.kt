@@ -30,6 +30,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.nova.superapp.feature.ai.NovaAiViewModel
+import kotlinx.coroutines.delay
 
 enum class NovaDestination(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Outlined.Dashboard),
@@ -260,6 +261,8 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     )
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova_preferences", Context.MODE_PRIVATE) }
+    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_SYSTEM, 45) }
+    DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
     var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", true)) }
     val appLanguage = remember { mutableStateOf(prefs.getString("language", "English") ?: "English") }
     Scaffold(
@@ -272,7 +275,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                     onClick = {
                         selectedTab = destination
                         if (soundEnabled) {
-                            runCatching { ToneGenerator(AudioManager.STREAM_SYSTEM, 45).startTone(ToneGenerator.TONE_PROP_CLICK, 55) }
+                            runCatching { toneGenerator.startTone(ToneGenerator.TONE_PROP_CLICK, 55) }
                         }
                     },
                     icon = { Icon(destination.icon, contentDescription = destination.label) },
