@@ -297,34 +297,51 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
             )
         ) {
         Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 18.dp, vertical = 12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(user.email ?: "NOVA account", style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = { auth.signOut() }) { Text("Sign out") }
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    user.email ?: "NOVA account",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { auth.signOut() }) { Text("Sign out", maxLines = 1) }
             }
             AnimatedContent(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 targetState = selectedTab,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
                 label = "novaTabTransition"
             ) { destination ->
                 when (destination) {
-                    NovaDestination.HOME -> HomeScreen()
                     NovaDestination.AI -> AiScreen()
-                    NovaDestination.TRADING -> LearningScreen()
                     NovaDestination.CHAT -> ChatScreen()
-                    NovaDestination.TOOLS -> ToolsScreen(
-                        soundEnabled = soundEnabled,
-                        onSoundChange = {
-                            soundEnabled = it
-                            prefs.edit().putBoolean("sound_enabled", it).apply()
-                        },
-                        language = appLanguage.value,
-                        onLanguageChange = {
-                            appLanguage.value = it
-                            prefs.edit().putString("language", it).apply()
+                    else -> Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when (destination) {
+                            NovaDestination.HOME -> HomeScreen()
+                            NovaDestination.TRADING -> LearningScreen()
+                            NovaDestination.TOOLS -> ToolsScreen(
+                                soundEnabled = soundEnabled,
+                                onSoundChange = {
+                                    soundEnabled = it
+                                    prefs.edit().putBoolean("sound_enabled", it).apply()
+                                },
+                                language = appLanguage.value,
+                                onLanguageChange = {
+                                    appLanguage.value = it
+                                    prefs.edit().putString("language", it).apply()
+                                }
+                            )
+                            else -> HomeScreen()
                         }
-                    )
-                    else -> HomeScreen()
+                    }
                 }
             }
         }
@@ -374,6 +391,7 @@ private fun HomeScreen() {
 private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var prompt by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     PageHeading("NOVA AI", "A conversational assistant that follows the context of your discussion.")
     Card(Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -389,7 +407,7 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
             enabled = state.messages.isNotEmpty() && !state.isLoading) { Text("New conversation") }
     }
     LazyColumn(
-        Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 350.dp),
+        Modifier.fillMaxWidth().weight(1f).heightIn(min = 100.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(state.messages) { message ->
@@ -416,6 +434,7 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
         Spacer(Modifier.height(8.dp))
         Text(message, color = MaterialTheme.colorScheme.error)
     }
+    }
 }
 
 @Composable
@@ -430,13 +449,14 @@ private fun LearningScreen() {
 private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var draft by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     PageHeading("NOVA Chat", "Continue a natural conversation with recent context.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { viewModel.clearConversation() },
             enabled = state.messages.isNotEmpty() && !state.isLoading) { Text("New chat") }
     }
     LazyColumn(
-        Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 390.dp),
+        Modifier.fillMaxWidth().weight(1f).heightIn(min = 100.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(state.messages) { message ->
@@ -464,6 +484,7 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     state.errorMessage?.let { message ->
         Spacer(Modifier.height(8.dp))
         Text(message, color = MaterialTheme.colorScheme.error)
+    }
     }
 }
 
