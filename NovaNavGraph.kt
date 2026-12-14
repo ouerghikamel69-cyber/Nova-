@@ -1,5 +1,12 @@
 package com.nova.superapp.ui.navigation
 
+import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.animation.core.*
@@ -251,18 +258,34 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
         NovaDestination.HOME, NovaDestination.AI, NovaDestination.TRADING,
         NovaDestination.CHAT, NovaDestination.TOOLS
     )
-    Scaffold(bottomBar = {
-        NavigationBar {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("nova_preferences", Context.MODE_PRIVATE) }
+    var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", true)) }
+    val appLanguage = remember { mutableStateOf(prefs.getString("language", "English") ?: "English") }
+    Scaffold(
+        containerColor = Color.Transparent,
+        bottomBar = {
+        NavigationBar(containerColor = Color(0xCC111A31), contentColor = Color.White) {
             primaryDestinations.forEach { destination ->
                 NavigationBarItem(
                     selected = selectedTab == destination,
-                    onClick = { selectedTab = destination },
+                    onClick = {
+                        selectedTab = destination
+                        if (soundEnabled) {
+                            runCatching { ToneGenerator(AudioManager.STREAM_SYSTEM, 45).startTone(ToneGenerator.TONE_PROP_CLICK, 55) }
+                        }
+                    },
                     icon = { Icon(destination.icon, contentDescription = destination.label) },
                     label = { Text(destination.label) }
                 )
             }
         }
     }) { innerPadding ->
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.linearGradient(listOf(Color(0xFF070B19), Color(0xFF111735), Color(0xFF241447)))
+            )
+        ) {
         Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 18.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(user.email ?: "NOVA account", style = MaterialTheme.typography.labelMedium,
@@ -274,9 +297,21 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                 NovaDestination.AI -> AiScreen()
                 NovaDestination.TRADING -> LearningScreen()
                 NovaDestination.CHAT -> ChatScreen()
-                NovaDestination.TOOLS -> ToolsScreen()
+                NovaDestination.TOOLS -> ToolsScreen(
+                    soundEnabled = soundEnabled,
+                    onSoundChange = {
+                        soundEnabled = it
+                        prefs.edit().putBoolean("sound_enabled", it).apply()
+                    },
+                    language = appLanguage.value,
+                    onLanguageChange = {
+                        appLanguage.value = it
+                        prefs.edit().putString("language", it).apply()
+                    }
+                )
                 else -> HomeScreen()
             }
+        }
         }
     }
 }
@@ -365,11 +400,78 @@ private fun ChatScreen() {
 }
 
 @Composable
-private fun ToolsScreen() {
-    PageHeading("Tools", "Helpful utilities and app features.")
-    InfoCard("Notes", "A notes tool can be added in a future update.")
-    InfoCard("Calculator", "A calculator can be added in a future update.")
-    InfoCard("Settings", "App preferences and account options will appear here.")
+private fun ToolsScreen(
+    soundEnabled: Boolean,
+    onSoundChange: (Boolean) -> Unit,
+    language: String,
+    onLanguageChange: (String) -> Unit
+) {
+    val isArabic = language == "العربية"
+    val isFrench = language == "Français"
+    val title = when { isArabic -> "الإعدادات"; isFrench -> "Paramètres"; else -> "Settings" }
+    val subtitle = when {
+        isArabic -> "خصّص تجربة NOVA كما تحب."
+        isFrench -> "Personnalisez votre expérience NOVA."
+        else -> "Personalize your NOVA experience."
+    }
+    PageHeading(title, subtitle)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F), contentColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(if (isArabic) "المظهر والتجربة" else if (isFrench) "Apparence et expérience" else "Appearance & experience",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (isArabic) "تأثير الزجاج" else if (isFrench) "Effet verre" else "Glass interface",
+                        style = MaterialTheme.typography.bodyLarge)
+                    Text(if (isArabic) "بطاقات شفافة وخلفية مستقبلية" else if (isFrench) "Cartes translucides et fond futuriste" else "Translucent cards and futuristic background",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C7E8))
+                }
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF80E8FF))
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (isArabic) "أصوات الواجهة" else if (isFrench) "Sons de l’interface" else "Interface sounds")
+                    Text(if (isArabic) "صوت خفيف عند التنقل" else if (isFrench) "Son léger lors de la navigation" else "Subtle sound on navigation",
+                        style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C7E8))
+                }
+                Switch(checked = soundEnabled, onCheckedChange = onSoundChange)
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            Text(if (isArabic) "لغة التطبيق" else if (isFrench) "Langue de l’application" else "App language",
+                style = MaterialTheme.typography.bodyLarge)
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { expanded = true }) {
+                    Icon(Icons.Outlined.Language, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(language)
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    listOf("English", "Français", "العربية").forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option) },
+                            onClick = { onLanguageChange(option); expanded = false }
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+            Text(if (isArabic) "الحركة والانتقالات" else if (isFrench) "Animations et transitions" else "Motion & transitions",
+                style = MaterialTheme.typography.bodyLarge)
+            Text(if (isArabic) "تستخدم NOVA انتقالات ناعمة ومقدمة متحركة." else if (isFrench) "NOVA utilise des transitions fluides et une introduction animée." else "NOVA uses smooth transitions and an animated intro.",
+                style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C7E8))
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    InfoCard("NOVA", "Glass-inspired interface • Soft navigation sounds • Animated intro")
 }
 
 @Composable
@@ -383,7 +485,12 @@ private fun PageHeading(title: String, subtitle: String) {
 
 @Composable
 private fun InfoCard(title: String, description: String) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F), contentColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+    ) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(5.dp))
