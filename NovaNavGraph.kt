@@ -997,6 +997,19 @@ private fun StoreScreen() {
 }
 
 @Composable
+private fun WalletScreen() {
+    PageHeading("NOVA Wallet", "Demo wallet only. It is not connected to a bank and cannot hold or transfer real money.")
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF263A68))) {
+        Column(Modifier.padding(20.dp)) {
+            Text("DEMO BALANCE", color = Color(0xFFB8C7E8))
+            Text("1,250 NOVA", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Simulated credits • No cash value", color = Color(0xFFB8C7E8))
+        }
+    }
+    InfoCard("Activity", "Practice credit  +750 NOVA\nWelcome credit  +500 NOVA")
+}
+
+@Composable
 private fun NovaShareScreen(deviceName: String) {
     val context = LocalContext.current
     val client = remember { Nearby.getConnectionsClient(context) }
