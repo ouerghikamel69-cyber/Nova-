@@ -364,6 +364,8 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.MARKET -> "السوق"
             NovaDestination.TOOLS -> "الإعدادات"
             NovaDestination.PROFILE -> "الملف الشخصي"
+            NovaDestination.WALLET -> "المحفظة"
+            NovaDestination.SHARE -> "NOVA Share"
         }
         "Français" -> when (destination) {
             NovaDestination.HOME -> "Accueil"
@@ -375,6 +377,8 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.MARKET -> "Marché"
             NovaDestination.TOOLS -> "Réglages"
             NovaDestination.PROFILE -> "Profil"
+            NovaDestination.WALLET -> "Portefeuille"
+            NovaDestination.SHARE -> "NOVA Share"
         }
         else -> destination.label
     }
