@@ -28,9 +28,12 @@ app.get('/', (_req, res) => {
 });
 
 app.get('/health', (_req, res) => {
+  const firebaseAdminConfigured = firebaseAdminReady();
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
   res.status(200).json({
     ok: true,
-    firebaseAdminConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+    firebaseAdminConfigured,
+    geminiConfigured
   });
 });
 
@@ -41,7 +44,7 @@ async function requireFirebaseUser(req, res, next) {
   }
 
   const authorization = req.headers.authorization || '';
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
   if (!match) {
     return res.status(401).json({ error: 'A Firebase sign-in token is required.' });
   }
