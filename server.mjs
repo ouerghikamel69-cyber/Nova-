@@ -2,6 +2,7 @@ import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 const app = express();
 app.disable('x-powered-by');
@@ -87,6 +88,96 @@ async function requireFirebaseUser(req, res, next) {
   }
 }
 
+
+const socialPostLimit = rateLimit({
+  windowMs: 60_000, max: 12, keyFor: req => 'social:' + req.firebaseUser.uid,
+  message: 'You are posting too quickly. Please wait before trying again.'
+});
+
+function cleanText(value, maxLength = 1200) {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+}
+
+app.get('/api/social/posts', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const snapshot = await getFirestore().collection('nova_posts')
+      .orderBy('createdAt', 'desc').limit(50).get();
+    const posts = snapshot.docs.map(doc => {
+      const data = doc.data();
+      const likes = Array.isArray(data.likes) ? data.likes : [];
+      return {
+        id: doc.id,
+        author: cleanText(data.author, 48) || 'NOVA member',
+        text: cleanText(data.text),
+        createdAt: data.createdAt?.toMillis?.() ?? null,
+        likes: likes.length,
+        liked: likes.includes(req.firebaseUser.uid),
+        mine: data.uid === req.firebaseUser.uid
+      };
+    });
+    return res.json({ posts });
+  } catch (error) {
+    console.error('Social feed read failed:', error.message);
+    return res.status(503).json({ error: 'NOVA Social storage is unavailable. Check that Cloud Firestore is enabled for this Firebase project.' });
+  }
+});
+
+app.post('/api/social/posts', authAttemptLimit, requireFirebaseUser, socialPostLimit, async (req, res) => {
+  const text = cleanText(req.body?.text);
+  if (!text || text.length < 1) return res.status(400).json({ error: 'Write a post before publishing.' });
+  if (typeof req.body?.text !== 'string' || req.body.text.trim().length > 1200) {
+    return res.status(400).json({ error: 'Posts must be 1–1200 characters.' });
+  }
+  try {
+    const user = req.firebaseUser;
+    const author = cleanText(user.name, 48) || cleanText(user.email?.split('@')[0], 48) || 'NOVA member';
+    const doc = await getFirestore().collection('nova_posts').add({
+      uid: user.uid, author, text, likes: [], createdAt: FieldValue.serverTimestamp()
+    });
+    return res.status(201).json({ id: doc.id, author, text, likes: 0, liked: false, mine: true });
+  } catch (error) {
+    console.error('Social post create failed:', error.message);
+    return res.status(503).json({ error: 'Could not publish right now. Please try again later.' });
+  }
+});
+
+app.post('/api/social/posts/:postId/like', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const postId = cleanText(req.params.postId, 128);
+  if (!/^[A-Za-z0-9_-]{10,128}$/.test(postId)) return res.status(400).json({ error: 'Invalid post.' });
+  try {
+    const db = getFirestore();
+    const ref = db.collection('nova_posts').doc(postId);
+    const liked = await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists) throw new Error('POST_NOT_FOUND');
+      const likes = Array.isArray(snapshot.data().likes) ? snapshot.data().likes : [];
+      const alreadyLiked = likes.includes(req.firebaseUser.uid);
+      transaction.update(ref, {
+        likes: alreadyLiked
+          ? FieldValue.arrayRemove(req.firebaseUser.uid)
+          : FieldValue.arrayUnion(req.firebaseUser.uid)
+      });
+      return !alreadyLiked;
+    });
+    return res.json({ liked });
+  } catch (error) {
+    if (error.message === 'POST_NOT_FOUND') return res.status(404).json({ error: 'Post not found.' });
+    console.error('Social like failed:', error.message);
+    return res.status(503).json({ error: 'Could not update the like. Please try again.' });
+  }
+});
+
+app.get('/api/store/products', (_req, res) => {
+  return res.json({ products: [
+    { id: 'nova-theme', name: 'NOVA Theme Pack', category: 'Personalization', description: 'A coordinated set of NOVA-inspired interface themes.', price: 0, currency: 'USD' },
+    { id: 'creator-icons', name: 'Creator Icons', category: 'Design', description: 'A collection of clean icons for creative projects.', price: 0, currency: 'USD' },
+    { id: 'study-planner', name: 'Study Planner', category: 'Learning', description: 'A simple planner for lessons, tasks and revision.', price: 0, currency: 'USD' },
+    { id: 'wallpaper-set', name: 'Wallpaper Set', category: 'Personalization', description: 'Digital wallpapers for compatible devices.', price: 0, currency: 'USD' },
+    { id: 'focus-pack', name: 'Focus Pack', category: 'Learning', description: 'A collection of focus prompts and study checklists.', price: 0, currency: 'USD' },
+    { id: 'social-kit', name: 'Social Creator Kit', category: 'Design', description: 'Post layout ideas and reusable creator templates.', price: 0, currency: 'USD' }
+  ] });
+});
+
 const allowedModes = new Set(['general', 'learning', 'coding', 'creative']);
 const modeInstructions = {
   general: 'Help with general questions.',
@@ -126,7 +217,7 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
       { role: 'user', parts: [{ text: prompt.trim() }] }
     ];
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
       contents,
       config: {
         systemInstruction:
