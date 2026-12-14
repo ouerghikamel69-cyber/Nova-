@@ -39,7 +39,7 @@ class NovaApiClient @Inject constructor(
                 ?: throw IllegalStateException("Please sign in again to use NOVA AI.")
 
             val historyJson = JSONArray()
-            history.takeLast(12).forEach { turn ->
+            history.takeLast(8).forEach { turn ->
                 historyJson.put(JSONObject().put("role", turn.role).put("text", turn.text))
             }
             val payload = JSONObject()
