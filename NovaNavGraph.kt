@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -154,7 +155,7 @@ private fun NovaIntroScreen() {
                 "A NEW SPACE TO CREATE",
                 color = Color(0xFFB9C8F5),
                 style = MaterialTheme.typography.labelMedium,
-                letterSpacing = androidx.compose.ui.unit.sp(2.4f),
+                letterSpacing = 2.4f.sp,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(34.dp))
@@ -279,7 +280,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                     onClick = {
                         selectedTab = destination
                         if (soundEnabled) {
-                            runCatching { toneGenerator.startTone(ToneGenerator.TONE_PROP_CLICK, 55) }
+                            runCatching { toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 55) }
                         }
                     },
                     icon = { Icon(destination.icon, contentDescription = destination.label) },
