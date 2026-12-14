@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -385,7 +386,12 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     Spacer(Modifier.height(14.dp))
     OutlinedTextField(value = prompt, onValueChange = { prompt = it },
         modifier = Modifier.fillMaxWidth(), label = { Text("اكتب سؤالك هنا / Ask NOVA") },
-        minLines = 3, maxLines = 6, enabled = !state.isLoading)
+        minLines = 3, maxLines = 6, enabled = !state.isLoading,
+        textStyle = LocalTextStyle.current.copy(
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            textDirection = TextDirection.Content
+        ))
     Spacer(Modifier.height(10.dp))
     Button(onClick = { viewModel.submitPrompt(prompt.trim()) }, modifier = Modifier.fillMaxWidth(),
         enabled = prompt.isNotBlank() && !state.isLoading) {
@@ -406,7 +412,16 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
             Column(Modifier.padding(16.dp)) {
                 Text("NOVA response", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                Text(state.lastReply, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    state.lastReply,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 26.sp,
+                        textDirection = TextDirection.Content
+                    ),
+                    textAlign = TextAlign.Start
+                )
             }
         }
     }
@@ -462,7 +477,7 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
             if (message.isNotEmpty()) {
                 messages.add("You: ${message}")
                 draft = ""
-                viewModel.submitPrompt(message, "chat")
+                viewModel.submitPrompt(message, "general")
             }
         },
         modifier = Modifier.fillMaxWidth(),
@@ -557,10 +572,28 @@ private fun ToolsScreen(
 
 @Composable
 private fun PageHeading(title: String, subtitle: String) {
-    Text(title, style = MaterialTheme.typography.headlineMedium)
+    Text(
+        title,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.headlineMedium.copy(
+            fontSize = 25.sp,
+            lineHeight = 32.sp,
+            textDirection = TextDirection.Content
+        ),
+        textAlign = TextAlign.Start
+    )
     Spacer(Modifier.height(6.dp))
-    Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        subtitle,
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 14.sp,
+            lineHeight = 22.sp,
+            textDirection = TextDirection.Content
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Start
+    )
     Spacer(Modifier.height(18.dp))
 }
 
@@ -573,9 +606,25 @@ private fun InfoCard(title: String, description: String) {
         elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    textDirection = TextDirection.Content
+                )
+            )
             Spacer(Modifier.height(5.dp))
-            Text(description, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                description,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                    textDirection = TextDirection.Content
+                ),
+                textAlign = TextAlign.Start
+            )
         }
     }
     Spacer(Modifier.height(10.dp))
