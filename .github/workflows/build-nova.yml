@@ -122,6 +122,16 @@ jobs:
           grep -q 'createUserWithEmailAndPassword' "$TARGET"
           echo "Firebase email sign-in and account creation UI applied"
 
+      - name: Apply conversational NOVA AI client and ViewModel
+        run: |
+          mkdir -p "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network"
+          mkdir -p "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai"
+          cp NovaApiClient.kt "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network/NovaApiClient.kt"
+          cp NovaAiViewModel.kt "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
+          grep -q 'history' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network/NovaApiClient.kt"
+          grep -q 'messages:' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
+          echo "Context-aware conversational AI files applied"
+
       - name: Check Render backend health
         continue-on-error: true
         run: |
