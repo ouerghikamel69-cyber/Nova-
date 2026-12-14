@@ -131,7 +131,7 @@ jobs:
           s = p.read_text()
           dep = 'implementation("com.google.android.gms:play-services-nearby:19.3.0")'
           if dep not in s:
-              s = s.replace("dependencies {", "dependencies {\\n    " + dep, 1)
+              s = s.replace("dependencies {", "dependencies {" + chr(10) + "    " + dep, 1)
           p.write_text(s)
           PY
           MANIFEST="$PROJECT_DIR/app/src/main/AndroidManifest.xml"
@@ -149,7 +149,7 @@ jobs:
           for item in permissions:
               name = item.split('name="')[1].split('"')[0]
               if name not in s:
-                  s = s.replace('<application', item + '\\n    <application', 1)
+                  s = s.replace('<application', item + chr(10) + '    <application', 1)
           p.write_text(s)
           PY
           grep -n 'play-services-nearby' "$GRADLE"
