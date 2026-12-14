@@ -48,6 +48,9 @@ jobs:
         run: |
           echo "=== Firebase/API references ==="
           grep -R -n -E "FirebaseAuth|NOVA_API_BASE_URL|buildConfigField|firebase-auth|NovaAiViewModel|NovaApiClient" "$PROJECT_DIR/app" --include='*.kt' --include='*.gradle' --include='*.gradle.kts' | head -100 || true
+          echo "=== AI client and ViewModel ==="
+          sed -n '1,240p' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network/NovaApiClient.kt"
+          sed -n '1,260p' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
           echo "=== App Gradle configuration ==="
           for f in "$PROJECT_DIR/app/build.gradle" "$PROJECT_DIR/app/build.gradle.kts"; do
             if [ -f "$f" ]; then sed -n '1,240p' "$f"; fi
@@ -72,6 +75,8 @@ jobs:
           echo "Applied updated navigation: $TARGET"
 
       - name: Build debug APK
+        env:
+          NOVA_API_BASE_URL: https://nova-1n1c.onrender.com
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
