@@ -815,7 +815,7 @@ private fun ArtVisionScreen() {
                             bitmap
                         }.onSuccess {
                             generatedImage = it
-                            message = "Image created with Gemini 3.1 Flash Image."
+                            message = "Image created with OpenAI GPT Image."
                         }.onFailure {
                             message = it.message ?: "ArtVision is temporarily unavailable."
                         }
