@@ -50,6 +50,65 @@ const userAiLimit = rateLimit({
   message: 'NOVA AI usage limit reached. Please wait a minute and try again.'
 });
 
+// Server-enforced NOVA plan and daily usage. Plus is granted only through
+// Firebase Admin custom claims after a trusted payment-verification flow;
+// never accept a plan name or balance from the Android client.
+function novaPlanFor(user) {
+  const expiresAt = Number(user?.novaPlanExpiresAt || 0);
+  const plusActive = user?.novaPlan === 'plus' && (!expiresAt || expiresAt > Math.floor(Date.now() / 1000));
+  return plusActive ? 'plus' : 'free';
+}
+const NOVA_DAILY_LIMITS = {
+  free: { ai: 40, artvision: 2, framegen: 0 },
+  plus: { ai: 300, artvision: 20, framegen: 5 }
+};
+function utcDayKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+async function readNovaEntitlements(user) {
+  const plan = novaPlanFor(user);
+  const day = utcDayKey();
+  const ref = getFirestore().collection('nova_usage').doc(user.uid + '_' + day);
+  const snap = await ref.get();
+  const usage = snap.exists ? snap.data() : {};
+  return {
+    plan, day, limits: NOVA_DAILY_LIMITS[plan],
+    usage: { ai: Number(usage.ai || 0), artvision: Number(usage.artvision || 0), framegen: Number(usage.framegen || 0) },
+    sparks: 0
+  };
+}
+function requireNovaQuota(feature) {
+  return async (req, res, next) => {
+    try {
+      const plan = novaPlanFor(req.firebaseUser);
+      const limit = NOVA_DAILY_LIMITS[plan][feature] || 0;
+      const day = utcDayKey();
+      const ref = getFirestore().collection('nova_usage').doc(req.firebaseUser.uid + '_' + day);
+      const result = await getFirestore().runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        const data = snap.exists ? snap.data() : {};
+        const used = Number(data[feature] || 0);
+        if (used >= limit) return { allowed: false, used, limit };
+        tx.set(ref, { day, [feature]: used + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        return { allowed: true, used: used + 1, limit };
+      });
+      if (!result.allowed) {
+        return res.status(429).json({
+          error: feature === 'ai' ? 'Your daily NOVA AI limit has been reached.' :
+            feature === 'artvision' ? 'Your daily ArtVision limit has been reached.' :
+            'FrameGen is not enabled for this account yet.',
+          code: 'NOVA_DAILY_LIMIT', feature, plan, used: result.used, limit: result.limit
+        });
+      }
+      req.novaQuota = { feature, ...result, plan, day };
+      return next();
+    } catch (error) {
+      console.error('NOVA quota check failed:', JSON.stringify({ code: error?.code || null, message: String(error?.message || 'unknown').slice(0, 180) }));
+      return res.status(503).json({ error: 'NOVA usage service is temporarily unavailable.' });
+    }
+  };
+}
+
 function firebaseAdminReady() {
   if (getApps().length) return true;
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -775,6 +834,15 @@ app.get('/api/store/products', (_req, res) => {
   ] });
 });
 
+app.get('/api/monetization/me', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    return res.json(await readNovaEntitlements(req.firebaseUser));
+  } catch (error) {
+    console.error('NOVA entitlements lookup failed:', JSON.stringify({ code: error?.code || null, message: String(error?.message || 'unknown').slice(0, 180) }));
+    return res.status(503).json({ error: 'NOVA plan information is temporarily unavailable.' });
+  }
+});
+
 const allowedModes = new Set(['general', 'learning', 'coding', 'creative']);
 const modeInstructions = {
   general: 'Help with general questions.',
@@ -783,7 +851,7 @@ const modeInstructions = {
   creative: 'Help brainstorm and create original ideas.'
 };
 
-app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, async (req, res) => {
+app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, requireNovaQuota('ai'), async (req, res) => {
   const { prompt, mode = 'general', history = [] } = req.body ?? {};
   if (typeof prompt !== 'string' || !prompt.trim()) {
     return res.status(400).json({ error: 'Prompt is required.' });
@@ -843,7 +911,7 @@ const artVisionLimit = rateLimit({
   message: 'ArtVision limit reached. Please wait a minute before generating another image.'
 });
 
-app.post('/api/artvision/generate', authAttemptLimit, requireFirebaseUser, artVisionLimit, async (req, res) => {
+app.post('/api/artvision/generate', authAttemptLimit, requireFirebaseUser, artVisionLimit, requireNovaQuota('artvision'), async (req, res) => {
   const prompt = cleanText(req.body?.prompt, 1800);
   const style = cleanText(req.body?.style, 32);
   const allowedStyles = new Set(['Cinematic', 'Anime', 'Realistic']);
