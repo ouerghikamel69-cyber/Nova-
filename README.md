@@ -36,3 +36,15 @@ In Firebase Console, enable Authentication for the sign-in method used by the ap
    Outputs:
    - Universal / Release APK: \`app/build/outputs/apk/release/app-release.apk\`
    - Play Store App Bundle (AAB): \`app/build/outputs/bundle/release/app-release.aab\`
+
+## NOVA Social WebRTC calling
+
+NOVA Social uses authenticated Firebase ID tokens for call creation and signaling. Audio/video media is exchanged directly between devices with WebRTC; Firestore stores only short-lived signaling records.
+
+For reliable connections across restrictive mobile networks, configure a TURN service on the Render web service:
+
+- `NOVA_TURN_URLS`: comma-separated TURN/TURNS URLs supplied by your TURN provider.
+- `NOVA_TURN_USERNAME`: TURN username.
+- `NOVA_TURN_CREDENTIAL`: TURN credential/password.
+
+Keep TURN credentials in Render Environment variables; never place them in the Android app or commit them to Git. If these values are absent, NOVA uses the public STUN fallback only, which may not connect users behind restrictive NATs or carrier networks. Incoming call prompts are currently polled while NOVA Social is open; background incoming-call delivery still needs push-notification integration and device testing.
