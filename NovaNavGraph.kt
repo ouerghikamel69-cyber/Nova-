@@ -715,10 +715,20 @@ private fun AiScreen(
     }
     Spacer(Modifier.height(10.dp))
     OutlinedTextField(value = prompt, onValueChange = { prompt = it },
-        modifier = Modifier.fillMaxWidth(), label = { Text("اكتب رسالتك / Message NOVA") },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("اكتب رسالتك / Message NOVA") },
         minLines = 2, maxLines = 5, enabled = !state.isLoading,
+        shape = RoundedCornerShape(24.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+            focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
+            focusedBorderColor = Color(0xFFB46CFF), unfocusedBorderColor = Color(0xFFD1D5DB),
+            focusedLabelColor = Color(0xFF6D28D9), unfocusedLabelColor = Color(0xFF6B7280),
+            focusedPlaceholderColor = Color(0xFF6B7280), unfocusedPlaceholderColor = Color(0xFF6B7280)
+        ),
         textStyle = LocalTextStyle.current.copy(
-            fontSize = 16.sp, lineHeight = 24.sp, textDirection = TextDirection.Content
+            color = Color(0xFF111827), fontSize = 16.sp, lineHeight = 24.sp,
+            textDirection = TextDirection.Content
         ))
     Spacer(Modifier.height(8.dp))
     Button(onClick = { viewModel.submitPrompt(prompt, "general"); prompt = "" },
@@ -758,7 +768,12 @@ private fun ArtVisionScreen() {
                 value = prompt, onValueChange = { prompt = it },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("A futuristic city beneath a violet sky…") },
-                minLines = 3, maxLines = 5
+                minLines = 3, maxLines = 5, shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+                    focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
+                    focusedBorderColor = Color(0xFFB46CFF), unfocusedBorderColor = Color(0xFFD1D5DB)
+                )
             )
             Text("Visual style", color = Color.White, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -800,7 +815,12 @@ private fun FrameGenScreen() {
                 value = prompt, onValueChange = { prompt = it },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("A smooth camera flight over a glowing futuristic coastline…") },
-                minLines = 3, maxLines = 5
+                minLines = 3, maxLines = 5, shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+                    focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
+                    focusedBorderColor = Color(0xFF82E8FF), unfocusedBorderColor = Color(0xFFD1D5DB)
+                )
             )
             Text("Clip length", color = Color.White, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -855,7 +875,14 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     Spacer(Modifier.height(10.dp))
     OutlinedTextField(value = draft, onValueChange = { draft = it },
         modifier = Modifier.fillMaxWidth(), label = { Text("Write a message to NOVA") },
-        minLines = 2, maxLines = 4, enabled = !state.isLoading)
+        minLines = 2, maxLines = 4, enabled = !state.isLoading,
+        shape = RoundedCornerShape(24.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+            focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
+            focusedBorderColor = Color(0xFFB46CFF), unfocusedBorderColor = Color(0xFFD1D5DB),
+            focusedLabelColor = Color(0xFF6D28D9), unfocusedLabelColor = Color(0xFF6B7280)
+        ))
     Spacer(Modifier.height(8.dp))
     Button(onClick = { viewModel.submitPrompt(draft, "general"); draft = "" },
         modifier = Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && !state.isLoading) {
@@ -1169,18 +1196,15 @@ private fun SocialScreen() {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            listOf("You", "Ziad", "Lina", "Alex_AI", "Sami", "Elena").forEachIndexed { index, name ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(60.dp)) {
-                    Box(Modifier.size(58.dp).background(
-                        Brush.linearGradient(listOf(Color(0xFF62DFFF), Color(0xFFB66BFF), Color(0xFFFF9BCB))),
-                        androidx.compose.foundation.shape.CircleShape
-                    ).padding(3.dp).background(Color(0xFF171B32), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-                        Text(if (index == 0) "+" else name.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(5.dp))
-                    Text(if (index == 0) "Create Post" else name, color = Color.White, fontSize = 10.sp, maxLines = 1)
-                    if (index == 1) Text("(Live)", color = Color(0xFFBDA0FF), fontSize = 9.sp)
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0x55202A48))) {
+            Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFFBDA0FF))
+                Spacer(Modifier.width(9.dp))
+                Column {
+                    Text("NOVA Stories", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Story publishing is being prepared. Posts, likes and comments are available now.",
+                        color = Color(0xFFB8C7E8), fontSize = 11.sp)
                 }
             }
         }
@@ -1189,7 +1213,13 @@ private fun SocialScreen() {
                 OutlinedTextField(
                     value = draft, onValueChange = { if (it.length <= 1200) draft = it },
                     modifier = Modifier.fillMaxWidth(), placeholder = { Text("Share an idea with the NOVA community…") },
-                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(14.dp)
+                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+                        focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
+                        focusedBorderColor = Color(0xFFB46CFF), unfocusedBorderColor = Color(0xFFD1D5DB),
+                        focusedPlaceholderColor = Color(0xFF6B7280), unfocusedPlaceholderColor = Color(0xFF6B7280)
+                    )
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Button(enabled = draft.isNotBlank() && !posting, onClick = {
@@ -1235,11 +1265,10 @@ private fun SocialScreen() {
                         Text("NOVA CREATOR", color = Color(0xFFBDA0FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(post.text, color = Color(0xFFF3F2FC), fontSize = 14.sp, lineHeight = 21.sp)
-                    Box(Modifier.fillMaxWidth().height(142.dp).background(
-                        Brush.linearGradient(listOf(Color(0xFF153C5C), Color(0xFF28234F), Color(0xFF47245D))),
-                        RoundedCornerShape(14.dp)
-                    ), contentAlignment = Alignment.Center) {
-                        Text("✧  NOVA AI  ✧", color = Color(0xFFB7EFFF), fontSize = 22.sp, fontWeight = FontWeight.Light)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Public, contentDescription = null, tint = Color(0xFF82E8FF), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shared with the NOVA community", color = Color(0xFF9FA9C7), fontSize = 11.sp)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = {
