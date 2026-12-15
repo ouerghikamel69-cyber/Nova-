@@ -64,6 +64,32 @@ jobs:
           p.write_text(s)
           print(p.read_text()[:1000])
           PY
+      - name: Resolve Hilt Gradle plugin directly
+        run: |
+          SETTINGS=$(find "$PROJECT_DIR" -maxdepth 1 -name 'settings.gradle*' | head -1)
+          python3 - "$SETTINGS" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          needle = 'pluginManagement {'
+          rule = '''pluginManagement {
+              resolutionStrategy {
+                  eachPlugin {
+                      if (requested.id.id == "com.google.dagger.hilt.android") {
+                          useModule("com.google.dagger:hilt-android-gradle-plugin:${requested.version}")
+                      }
+                  }
+              }
+          '''
+          if 'useModule("com.google.dagger:hilt-android-gradle-plugin:' not in s:
+              if needle not in s:
+                  raise SystemExit("pluginManagement block missing")
+              s = s.replace(needle, rule, 1)
+          p.write_text(s)
+          print("Hilt plugin resolution rule installed")
+          PY
+          sed -n '1,45p' "$SETTINGS"
+
       - name: Inspect Firebase and API Android wiring
         run: |
           echo "=== Firebase/API references ==="
