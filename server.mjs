@@ -293,6 +293,51 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, asy
   }
 });
 
+
+const artVisionLimit = rateLimit({
+  windowMs: 60_000, max: 3, keyFor: req => 'artvision:' + req.firebaseUser.uid,
+  message: 'ArtVision limit reached. Please wait a minute before generating another image.'
+});
+
+app.post('/api/artvision/generate', authAttemptLimit, requireFirebaseUser, artVisionLimit, async (req, res) => {
+  const prompt = cleanText(req.body?.prompt, 1800);
+  const style = cleanText(req.body?.style, 32);
+  const allowedStyles = new Set(['Cinematic', 'Anime', 'Realistic']);
+  if (!prompt || prompt.length < 3) return res.status(400).json({ error: 'Describe the image first (3–1800 characters).' });
+  if (typeof req.body?.prompt !== 'string' || req.body.prompt.trim().length > 1800) {
+    return res.status(400).json({ error: 'Image prompts must be 3–1800 characters.' });
+  }
+  if (!allowedStyles.has(style)) return res.status(400).json({ error: 'Choose a supported visual style.' });
+  if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'ArtVision is not configured on the server yet.' });
+
+  try {
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.1-flash-image',
+      contents: [{ role: 'user', parts: [{ text: 'Create one original image. Visual style: ' + style + '. User description: ' + prompt }] }],
+      config: { responseModalities: ['TEXT', 'IMAGE'] }
+    });
+    const parts = response.candidates?.[0]?.content?.parts || [];
+    const imagePart = parts.find(part => part.inlineData?.data);
+    if (!imagePart) {
+      const note = parts.find(part => part.text)?.text;
+      return res.status(502).json({ error: cleanText(note, 300) || 'The image model did not return an image. Try a different description.' });
+    }
+    const mimeType = imagePart.inlineData.mimeType || 'image/png';
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+      return res.status(502).json({ error: 'The image provider returned an unsupported format.' });
+    }
+    return res.status(200).json({ imageBase64: imagePart.inlineData.data, mimeType, model: 'gemini-3.1-flash-image' });
+  } catch (error) {
+    console.error('ArtVision generation failed:', JSON.stringify({
+      name: error?.name || 'Error',
+      status: error?.status || error?.error?.code || null,
+      message: String(error?.message || 'unknown').slice(0, 300)
+    }));
+    return res.status(502).json({ error: 'ArtVision could not generate this image right now. Check model access and try again.' });
+  }
+});
+
 app.use((error, _req, res, _next) => {
   if (error?.type === 'entity.too.large') {
     return res.status(413).json({ error: 'Request body is too large.' });
