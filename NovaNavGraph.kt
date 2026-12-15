@@ -1350,7 +1350,7 @@ private fun SocialScreen() {
         val audioGranted = grants[android.Manifest.permission.RECORD_AUDIO] == true
         val cameraGranted = pendingCallType != "video" || grants[android.Manifest.permission.CAMERA] == true
         if (!audioGranted || !cameraGranted) {
-            message = "Microphone\${if (pendingCallType == "video") " and camera" else ""} permission is needed for this call."
+            message = "Microphone${if (pendingCallType == "video") " and camera" else ""} permission is needed for this call."
             pendingIncomingCall = null
         } else {
             scope.launch {
@@ -1834,7 +1834,7 @@ private fun SocialScreen() {
         AlertDialog(
             onDismissRequest = { incomingCall = null },
             title = { Text("Incoming NOVA call", color = Color.White) },
-            text = { Text("\${incoming.optString("callerName", "NOVA member")} is calling you (\${incoming.optString("callType", "audio")}).", color = Color.White) },
+            text = { Text("${incoming.optString("callerName", "NOVA member")} is calling you (${incoming.optString("callType", "audio")}).", color = Color.White) },
             confirmButton = {
                 TextButton(onClick = {
                     requestCallPermissions(incoming.optString("callerUid"),
@@ -1845,7 +1845,7 @@ private fun SocialScreen() {
             dismissButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        runCatching { novaBackendRequest("/api/social/calls/\${incoming.optString("id")}/reject", "POST", JSONObject()) }
+                        runCatching { novaBackendRequest("/api/social/calls/${incoming.optString("id")}/reject", "POST", JSONObject()) }
                         incomingCall = null
                     }
                 }) { Text("Decline") }
