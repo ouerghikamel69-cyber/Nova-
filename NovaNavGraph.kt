@@ -305,6 +305,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_SYSTEM, 24) }
     DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
     var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", false)) }
+    var selectedTheme by remember { mutableStateOf(prefs.getString("app_theme", "Violet") ?: "Violet") }
     val appLanguage = remember { mutableStateOf(prefs.getString("language", "English") ?: "English") }
     Scaffold(
         containerColor = Color.Transparent,
@@ -327,7 +328,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     }) { innerPadding ->
         Box(
             Modifier.fillMaxSize().background(
-                Brush.linearGradient(listOf(Color(0xFF070B19), Color(0xFF111735), Color(0xFF241447)))
+                Brush.linearGradient(novaThemeColors(selectedTheme))
             )
         ) {
         Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -389,6 +390,11 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                                     prefs.edit().putBoolean("sound_enabled", it).apply()
                                 },
                                 language = appLanguage.value,
+                                selectedTheme = selectedTheme,
+                                onThemeChange = {
+                                    selectedTheme = it
+                                    prefs.edit().putString("app_theme", it).apply()
+                                },
                                 onLanguageChange = {
                                     appLanguage.value = it
                                     prefs.edit().putString("language", it).apply()
@@ -897,14 +903,27 @@ private fun LearningScreen() {
     InfoCard("Practice only", "Use examples for learning. No real-money transactions are available.")
 }
 
+private fun novaThemeColors(theme: String): List<Color> = when (theme) {
+    "Ocean" -> listOf(Color(0xFF061A2B), Color(0xFF0B3650), Color(0xFF12647A))
+    "Emerald" -> listOf(Color(0xFF061D1A), Color(0xFF103B32), Color(0xFF17634C))
+    "Sunset" -> listOf(Color(0xFF24101D), Color(0xFF54233A), Color(0xFF7A3A36))
+    else -> listOf(Color(0xFF070B19), Color(0xFF111735), Color(0xFF241447))
+}
+
 @Composable
 private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var draft by remember { mutableStateOf("") }
+    var showHistory by remember { mutableStateOf(false) }
     val state by viewModel.uiState.collectAsState()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    PageHeading("NOVA Chat", "Continue a natural conversation with recent context.")
+    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    PageHeading("NOVA Chat", "Your conversations, saved automatically.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = { viewModel.clearConversation() },
+        TextButton(onClick = { showHistory = true }, enabled = state.history.isNotEmpty()) {
+            Icon(Icons.Outlined.History, contentDescription = null)
+            Spacer(Modifier.width(4.dp))
+            Text("History")
+        }
+        TextButton(onClick = { viewModel.archiveAndStartNewChat() },
             enabled = state.messages.isNotEmpty() && !state.isLoading) { Text("New chat") }
     }
     LazyColumn(
@@ -951,6 +970,33 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
         }
     }
     }
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text("Chat history") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    state.history.forEachIndexed { index, conversation ->
+                        val preview = conversation.firstOrNull { it.role == "user" }?.text.orEmpty()
+                        TextButton(
+                            onClick = { viewModel.restoreConversation(index); showHistory = false },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(preview.take(64).ifBlank { "Previous conversation" }, maxLines = 2)
+                                Text("${conversation.size} messages", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = { viewModel.deleteHistory() }) { Text("Clear history") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -968,8 +1014,8 @@ private fun ChatMessageBubble(message: NovaChatTurn) {
                 bottomEnd = if (isUser) 5.dp else 20.dp
             ),
             colors = CardDefaults.cardColors(
-                containerColor = Color.White,
-                contentColor = Color(0xFF111827)
+                containerColor = if (isUser) Color(0xFF7652D6) else Color(0xFF17233F),
+                contentColor = Color.White
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
@@ -977,14 +1023,14 @@ private fun ChatMessageBubble(message: NovaChatTurn) {
                 Text(
                     if (isUser) "You" else "NOVA AI",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF536174),
+                    color = if (isUser) Color(0xFFE9DDFF) else Color(0xFF9FB7DE),
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
                     message.text,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        color = Color(0xFF111827),
+                        color = Color(0xFFF7F8FF),
                         fontSize = 16.sp, lineHeight = 25.sp,
                         textDirection = TextDirection.Content
                     ),
@@ -1000,6 +1046,8 @@ private fun ToolsScreen(
     soundEnabled: Boolean,
     onSoundChange: (Boolean) -> Unit,
     language: String,
+    selectedTheme: String,
+    onThemeChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit
 ) {
     val isArabic = language == "العربية"
@@ -1029,6 +1077,15 @@ private fun ToolsScreen(
                 }
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF80E8FF))
             }
+            Text(if (isArabic) "سمة التطبيق" else if (isFrench) "Thème de l’application" else "App theme",
+                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Violet", "Ocean", "Emerald", "Sunset").forEach { theme ->
+                    FilterChip(selected = selectedTheme == theme, onClick = { onThemeChange(theme) }, label = { Text(theme) })
+                }
+            }
+            Text(if (isArabic) "يُحفظ اختيارك تلقائياً." else if (isFrench) "Votre choix est enregistré automatiquement." else "Your choice is saved automatically.",
+                style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C7E8))
             HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
