@@ -74,7 +74,9 @@ enum class NovaDestination(val route: String, val label: String, val icon: Image
     TOOLS("tools", "Tools", Icons.Outlined.Build),
     PROFILE("profile", "Profile", Icons.Outlined.PersonOutline),
     WALLET("wallet", "Wallet", Icons.Outlined.AccountBalanceWallet),
-    SHARE("share", "NOVA Share", Icons.Outlined.Share)
+    SHARE("share", "NOVA Share", Icons.Outlined.Share),
+    ART_VISION("artvision", "ArtVision", Icons.Outlined.Palette),
+    FRAME_GEN("framegen", "FrameGen", Icons.Outlined.Movie)
 }
 
 @Composable
@@ -336,6 +338,9 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(onClick = { selectedTab = NovaDestination.TOOLS }) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Color(0xFFB9C6E5))
+                }
                 TextButton(onClick = { auth.signOut() }) { Text("Sign out", maxLines = 1) }
             }
 
@@ -346,7 +351,12 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                 label = "novaTabTransition"
             ) { destination ->
                 when (destination) {
-                    NovaDestination.AI -> AiScreen()
+                    NovaDestination.AI -> AiScreen(
+                        onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },
+                        onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN }
+                    )
+                    NovaDestination.ART_VISION -> ArtVisionScreen()
+                    NovaDestination.FRAME_GEN -> FrameGenScreen()
                     NovaDestination.CHAT -> ChatScreen()
                     else -> Column(
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -398,6 +408,8 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.PROFILE -> "الملف الشخصي"
             NovaDestination.WALLET -> "المحفظة"
             NovaDestination.SHARE -> "NOVA Share"
+            NovaDestination.ART_VISION -> "ArtVision"
+            NovaDestination.FRAME_GEN -> "FrameGen"
             NovaDestination.WALLET -> "المحفظة"
             NovaDestination.SHARE -> "NOVA Share"
         }
@@ -413,6 +425,8 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.PROFILE -> "Profil"
             NovaDestination.WALLET -> "Portefeuille"
             NovaDestination.SHARE -> "NOVA Share"
+            NovaDestination.ART_VISION -> "ArtVision"
+            NovaDestination.FRAME_GEN -> "FrameGen"
             NovaDestination.WALLET -> "Portefeuille"
             NovaDestination.SHARE -> "NOVA Share"
         }
@@ -563,11 +577,39 @@ private fun ProfileScreen(email: String, onSignOut: () -> Unit) {
 }
 
 @Composable
-private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
+private fun AiScreen(
+    onOpenArtVision: () -> Unit,
+    onOpenFrameGen: () -> Unit,
+    viewModel: NovaAiViewModel = hiltViewModel()
+) {
     var prompt by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    PageHeading("NOVA AI", "A conversational assistant that follows the context of your discussion.")
+    PageHeading("NOVA AI", "Chat, create images and plan video concepts in one creative space.")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(
+            Modifier.weight(1f).clickable(onClick = onOpenArtVision),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF292247))
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Outlined.Palette, contentDescription = null, tint = Color(0xFFBFA0FF), modifier = Modifier.size(28.dp))
+                Text("ArtVision", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("AI image studio", color = Color(0xFFB8C7E8), fontSize = 11.sp)
+            }
+        }
+        Card(
+            Modifier.weight(1f).clickable(onClick = onOpenFrameGen),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF18314A))
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Outlined.Movie, contentDescription = null, tint = Color(0xFF82E8FF), modifier = Modifier.size(28.dp))
+                Text("FrameGen", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("AI video studio", color = Color(0xFFB8C7E8), fontSize = 11.sp)
+            }
+        }
+    }
     Card(Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp)) {
@@ -615,6 +657,90 @@ private fun AiScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
             ) { Text("Try again") }
         }
     }
+    }
+}
+
+@Composable
+private fun ArtVisionScreen() {
+    var prompt by remember { mutableStateOf("") }
+    var style by remember { mutableStateOf("Cinematic") }
+    PageHeading("ArtVision", "Create images from your imagination with NOVA AI.")
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D))
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Palette, contentDescription = null, tint = Color(0xFFBFA0FF), modifier = Modifier.size(34.dp))
+            Text("Describe your image", color = Color.White, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = prompt, onValueChange = { prompt = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("A futuristic city beneath a violet sky…") },
+                minLines = 3, maxLines = 5
+            )
+            Text("Visual style", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("Cinematic", "Anime", "Realistic").forEach { item ->
+                    FilterChip(selected = style == item, onClick = { style = item }, label = { Text(item) })
+                }
+            }
+            Button(
+                onClick = { },
+                enabled = prompt.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Generate image")
+            }
+            Text(
+                "ArtVision interface is ready. Image generation is not active yet: a compatible image-generation provider and secure backend endpoint must be connected before this button can create an image.",
+                color = Color(0xFFFFD99A), style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun FrameGenScreen() {
+    var prompt by remember { mutableStateOf("") }
+    var duration by remember { mutableStateOf("5 seconds") }
+    PageHeading("FrameGen", "Turn a written idea into a video concept.")
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D))
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Movie, contentDescription = null, tint = Color(0xFF82E8FF), modifier = Modifier.size(34.dp))
+            Text("Describe your video", color = Color.White, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = prompt, onValueChange = { prompt = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("A smooth camera flight over a glowing futuristic coastline…") },
+                minLines = 3, maxLines = 5
+            )
+            Text("Clip length", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("5 seconds", "10 seconds").forEach { item ->
+                    FilterChip(selected = duration == item, onClick = { duration = item }, label = { Text(item) })
+                }
+            }
+            Button(
+                onClick = { },
+                enabled = prompt.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Generate video")
+            }
+            Text(
+                "FrameGen interface is ready. Video generation is not active yet: a compatible video-generation provider, service credentials and secure backend endpoint must be connected before this button can create a video.",
+                color = Color(0xFFFFD99A), style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
@@ -790,6 +916,7 @@ private fun ToolsScreen(
     }
     Spacer(Modifier.height(14.dp))
     InfoCard("NOVA", "Glass-inspired interface • Soft navigation sounds • Animated intro")
+    InfoCard("About NOVA", "Developed by WERGHI DEVOLOPPER.")
 }
 
 @Composable
