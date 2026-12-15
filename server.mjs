@@ -689,7 +689,9 @@ app.get('/api/social/calls/:callId', authAttemptLimit, requireFirebaseUser, asyn
     const batch = getFirestore().batch();
     pending.forEach(d => batch.update(d.ref, { deliveredAt: FieldValue.serverTimestamp() }));
     if (pending.length) await batch.commit();
-    return res.json({ call: publicCall(snap, req.firebaseUser.uid),
+    const callView = publicCall(snap, req.firebaseUser.uid);
+    callView.status = data.status;
+    return res.json({ call: callView,
       signals: pending.map(d => ({ id: d.id, fromUid: d.data().fromUid, kind: d.data().kind, payload: d.data().payload })) });
   } catch (error) {
     console.error('Call state lookup failed:', error.message);
