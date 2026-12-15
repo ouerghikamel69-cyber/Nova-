@@ -39,7 +39,7 @@ In Firebase Console, enable Authentication for the sign-in method used by the ap
 
 ## NOVA Social WebRTC calling
 
-NOVA Social uses authenticated Firebase ID tokens for call creation and signaling. Audio/video media is exchanged directly between devices with WebRTC; Firestore stores only short-lived signaling records.
+NOVA Social uses authenticated Firebase ID tokens for call creation and signaling. Audio/video media is exchanged directly between devices with WebRTC; Firestore stores call metadata and signaling records with expiry timestamps; configure Firestore TTL on the `expiresAt` field to automatically clean up expired call records.
 
 For reliable connections across restrictive mobile networks, configure a TURN service on the Render web service:
 
