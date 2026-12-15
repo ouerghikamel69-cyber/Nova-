@@ -52,24 +52,27 @@ const userAiLimit = rateLimit({
 
 function firebaseAdminReady() {
   if (getApps().length) return true;
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!raw) return false;
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_SERVICE_ACCOUNT;
+  const rawBase64 = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
+  if (!rawJson && !rawBase64) return false;
   try {
-    const serviceAccount = JSON.parse(raw);
-    // Convert escaped PEM newlines from Render environment variables.
+    // Accept either a raw JSON service-account value or an explicitly base64-encoded value.
+    const raw = rawJson || Buffer.from(rawBase64, 'base64').toString('utf8');
+    const serviceAccount = JSON.parse(raw.trim());
     if (typeof serviceAccount.private_key === 'string') {
       serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, '\n');
     }
-    if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccount.private_key) {
-      throw new Error('Service account JSON is missing project_id, client_email or private_key.');
+    const configuredProject = process.env.FIREBASE_PROJECT_ID?.trim();
+    const accountProject = serviceAccount.project_id || configuredProject;
+    if (!accountProject || !serviceAccount.client_email || !serviceAccount.private_key) {
+      throw new Error('Service account JSON must include client_email and private_key; project_id or FIREBASE_PROJECT_ID is also required.');
     }
-    const configuredProject = process.env.FIREBASE_PROJECT_ID;
-    if (configuredProject && configuredProject !== serviceAccount.project_id) {
+    if (configuredProject && serviceAccount.project_id && configuredProject !== serviceAccount.project_id) {
       throw new Error('FIREBASE_PROJECT_ID does not match the service account project_id.');
     }
     initializeApp({
-      credential: cert(serviceAccount),
-      projectId: serviceAccount.project_id
+      credential: cert({ ...serviceAccount, project_id: accountProject }),
+      projectId: accountProject
     });
     return true;
   } catch (error) {
@@ -83,13 +86,15 @@ app.get('/', (_req, res) => res.status(200).type('text/plain').send('NOVA Backen
 app.get('/health', async (_req, res) => {
   const adminConfigured = firebaseAdminReady();
   let firestoreReachable = false;
+  let firestoreErrorCode = null;
   if (adminConfigured) {
     try {
       await getFirestore().collection('nova_health_checks').limit(1).get();
       firestoreReachable = true;
     } catch (error) {
+      firestoreErrorCode = String(error?.code || error?.status || 'UNKNOWN');
       console.error('Firestore health check failed:', JSON.stringify({
-        code: error?.code || null,
+        code: firestoreErrorCode,
         message: String(error?.message || 'unknown').slice(0, 200)
       }));
     }
@@ -97,7 +102,12 @@ app.get('/health', async (_req, res) => {
   res.status(200).json({
     ok: true,
     firebaseAdminConfigured: adminConfigured,
+    firebaseCredentialSource: process.env.FIREBASE_SERVICE_ACCOUNT_JSON ? 'FIREBASE_SERVICE_ACCOUNT_JSON' :
+      process.env.FIREBASE_SERVICE_ACCOUNT ? 'FIREBASE_SERVICE_ACCOUNT' :
+      process.env.FIREBASE_SERVICE_ACCOUNT_BASE64 ? 'FIREBASE_SERVICE_ACCOUNT_BASE64' : null,
+    firebaseProjectConfigured: Boolean(process.env.FIREBASE_PROJECT_ID),
     firestoreReachable,
+    firestoreErrorCode,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     openaiImageConfigured: Boolean(process.env.OPENAI_API_KEY),
     aiModel: 'gemini-3.5-flash-lite'
