@@ -283,13 +283,13 @@ private fun kotlinx.coroutines.CoroutineScope.launchSafe(block: suspend () -> Un
 
 @Composable
 internal fun NovaRemoteVideoView(track: VideoTrack, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var renderer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SurfaceViewRenderer?>(null) }
+    val eglBase = androidx.compose.runtime.remember(track) { EglBase.create() }
+    var renderer by androidx.compose.runtime.remember(track) { androidx.compose.runtime.mutableStateOf<SurfaceViewRenderer?>(null) }
     AndroidView(
         modifier = modifier,
-        factory = {
-            SurfaceViewRenderer(it).also { view ->
-                view.init(EglBase.create().eglBaseContext, null)
+        factory = { context ->
+            SurfaceViewRenderer(context).also { view ->
+                view.init(eglBase.eglBaseContext, null)
                 view.setEnableHardwareScaler(true)
                 renderer = view
                 track.addSink(view)
@@ -303,13 +303,14 @@ internal fun NovaRemoteVideoView(track: VideoTrack, modifier: androidx.compose.u
             }
         }
     )
-    DisposableEffect(track, renderer) {
+    DisposableEffect(track, eglBase) {
         onDispose {
             renderer?.let { view ->
                 track.removeSink(view)
                 view.release()
             }
             renderer = null
+            eglBase.release()
         }
     }
 }
