@@ -2,7 +2,7 @@ import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 
 const app = express();
 app.disable('x-powered-by');
@@ -80,10 +80,24 @@ function firebaseAdminReady() {
 
 app.get('/', (_req, res) => res.status(200).type('text/plain').send('NOVA Backend is running'));
 
-app.get('/health', (_req, res) => {
+app.get('/health', async (_req, res) => {
+  const adminConfigured = firebaseAdminReady();
+  let firestoreReachable = false;
+  if (adminConfigured) {
+    try {
+      await getFirestore().collection('nova_health_checks').limit(1).get();
+      firestoreReachable = true;
+    } catch (error) {
+      console.error('Firestore health check failed:', JSON.stringify({
+        code: error?.code || null,
+        message: String(error?.message || 'unknown').slice(0, 200)
+      }));
+    }
+  }
   res.status(200).json({
     ok: true,
-    firebaseAdminConfigured: firebaseAdminReady(),
+    firebaseAdminConfigured: adminConfigured,
+    firestoreReachable,
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     openaiImageConfigured: Boolean(process.env.OPENAI_API_KEY),
     aiModel: 'gemini-3.5-flash-lite'
@@ -439,6 +453,39 @@ app.post('/api/social/notifications/read', authAttemptLimit, requireFirebaseUser
   } catch (error) {
     console.error('Social notifications update failed:', error.message);
     return res.status(503).json({ error: 'Could not update notifications.' });
+  }
+});
+
+app.get('/api/social/stories', authAttemptLimit, requireFirebaseUser, async (_req, res) => {
+  try {
+    const now = Timestamp.now();
+    const snap = await getFirestore().collection('nova_stories')
+      .where('expiresAt', '>', now).orderBy('expiresAt').limit(60).get();
+    return res.json({ stories: snap.docs.map(doc => ({
+      id: doc.id, author: cleanText(doc.data().author, 48) || 'NOVA member',
+      text: cleanText(doc.data().text, 240),
+      createdAt: doc.data().createdAt?.toMillis?.() ?? null
+    })) });
+  } catch (error) {
+    console.error('Social stories read failed:', error.message);
+    return res.status(503).json({ error: 'Stories are temporarily unavailable.' });
+  }
+});
+app.post('/api/social/stories', authAttemptLimit, requireFirebaseUser, socialPostLimit, async (req, res) => {
+  const text = cleanText(req.body?.text, 240);
+  if (!text) return res.status(400).json({ error: 'Write a story first.' });
+  if (typeof req.body?.text !== 'string' || req.body.text.trim().length > 240)
+    return res.status(400).json({ error: 'Stories must be 1–240 characters.' });
+  try {
+    const user = req.firebaseUser, author = socialDisplayName(user);
+    const doc = await getFirestore().collection('nova_stories').add({
+      uid: user.uid, author, text, createdAt: FieldValue.serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    return res.status(201).json({ id: doc.id, author, text });
+  } catch (error) {
+    console.error('Social story create failed:', error.message);
+    return res.status(503).json({ error: 'Could not publish your story.' });
   }
 });
 
