@@ -1,6 +1,11 @@
 package com.nova.superapp.ui.navigation
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.ui.platform.LocalContext
@@ -755,6 +760,11 @@ private fun AiScreen(
 private fun ArtVisionScreen() {
     var prompt by remember { mutableStateOf("") }
     var style by remember { mutableStateOf("Cinematic") }
+    var generating by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var generatedImage by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val scope = rememberCoroutineScope()
+
     PageHeading("ArtVision", "Create images from your imagination with NOVA AI.")
     Card(
         Modifier.fillMaxWidth(),
@@ -782,18 +792,52 @@ private fun ArtVisionScreen() {
                 }
             }
             Button(
-                onClick = { },
-                enabled = prompt.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        generating = true
+                        message = "Creating your image…"
+                        generatedImage = null
+                        runCatching {
+                            val result = novaBackendRequest(
+                                "/api/artvision/generate",
+                                method = "POST",
+                                body = JSONObject().put("prompt", prompt.trim()).put("style", style)
+                            )
+                            val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
+                            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?: throw IllegalStateException("The generated image could not be opened.")
+                            bitmap
+                        }.onSuccess {
+                            generatedImage = it
+                            message = "Image created with Gemini 3.1 Flash Image."
+                        }.onFailure {
+                            message = it.message ?: "ArtVision is temporarily unavailable."
+                        }
+                        generating = false
+                    }
+                },
+                enabled = prompt.isNotBlank() && !generating,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Generate image")
+                if (generating) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Generating…")
+                } else {
+                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Generate image")
+                }
             }
-            Text(
-                "ArtVision interface is ready. Image generation is not active yet: a compatible image-generation provider and secure backend endpoint must be connected before this button can create an image.",
-                color = Color(0xFFFFD99A), style = MaterialTheme.typography.bodySmall
-            )
+            if (message.isNotBlank()) Text(message, color = if (generatedImage != null) Color(0xFF9FE8C2) else Color(0xFFFFD99A), style = MaterialTheme.typography.bodySmall)
+            generatedImage?.let { bitmap ->
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "ArtVision generated image",
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
         }
     }
 }
