@@ -504,6 +504,114 @@ app.post('/api/social/stories', authAttemptLimit, requireFirebaseUser, socialPos
   }
 });
 
+
+function novaConversationId(uidA, uidB) {
+  return [uidA, uidB].sort().join('__');
+}
+function novaConversationMember(conversation, uid) {
+  return Array.isArray(conversation?.participants) && conversation.participants.includes(uid);
+}
+
+// Direct-message inbox. Conversation membership is always checked server-side.
+app.get('/api/social/messages', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const uid = req.firebaseUser.uid, db = getFirestore();
+    const snap = await db.collection('nova_conversations').where('participants', 'array-contains', uid)
+      .orderBy('updatedAt', 'desc').limit(40).get();
+    const conversations = await Promise.all(snap.docs.map(async doc => {
+      const data = doc.data(), otherUid = (data.participants || []).find(id => id !== uid);
+      const other = otherUid ? await db.collection('nova_users').doc(otherUid).get() : null;
+      const last = data.lastMessage || {};
+      return { id: doc.id, otherUid, otherName: cleanText(other?.data()?.displayName, 48) || 'NOVA member',
+        lastText: cleanText(last.text, 500), updatedAt: data.updatedAt?.toMillis?.() ?? null,
+        unread: Number(data.unread?.[uid] || 0) };
+    }));
+    return res.json({ conversations });
+  } catch (error) {
+    console.error('Direct-message inbox failed:', error.message);
+    return res.status(503).json({ error: 'Messages are temporarily unavailable.' });
+  }
+});
+
+app.get('/api/social/messages/:otherUid', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const uid = req.firebaseUser.uid, otherUid = cleanText(req.params.otherUid, 128);
+  if (!otherUid || otherUid === uid || !/^[A-Za-z0-9:_-]{1,128}$/.test(otherUid))
+    return res.status(400).json({ error: 'Invalid conversation.' });
+  try {
+    const db = getFirestore(), conversationId = novaConversationId(uid, otherUid);
+    const conversation = await db.collection('nova_conversations').doc(conversationId).get();
+    if (conversation.exists && !novaConversationMember(conversation.data(), uid))
+      return res.status(403).json({ error: 'You are not a member of this conversation.' });
+    const snap = await db.collection('nova_conversations').doc(conversationId).collection('messages')
+      .orderBy('createdAt', 'asc').limit(100).get();
+    await db.collection('nova_conversations').doc(conversationId).set({ unread: { [uid]: 0 } }, { merge: true });
+    return res.json({ messages: snap.docs.map(doc => ({ id: doc.id, senderUid: doc.data().senderUid,
+      text: cleanText(doc.data().text, 2000), createdAt: doc.data().createdAt?.toMillis?.() ?? null })) });
+  } catch (error) {
+    console.error('Direct-message history failed:', error.message);
+    return res.status(503).json({ error: 'Could not load this conversation.' });
+  }
+});
+
+app.post('/api/social/messages/:otherUid', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const uid = req.firebaseUser.uid, otherUid = cleanText(req.params.otherUid, 128);
+  const text = cleanText(req.body?.text, 2000);
+  if (!otherUid || otherUid === uid || !/^[A-Za-z0-9:_-]{1,128}$/.test(otherUid))
+    return res.status(400).json({ error: 'Invalid recipient.' });
+  if (!text || typeof req.body?.text !== 'string' || req.body.text.trim().length > 2000)
+    return res.status(400).json({ error: 'Messages must contain 1–2000 characters.' });
+  try {
+    const db = getFirestore(), conversationId = novaConversationId(uid, otherUid);
+    const conversationRef = db.collection('nova_conversations').doc(conversationId);
+    const messageRef = conversationRef.collection('messages').doc();
+    const author = socialDisplayName(req.firebaseUser);
+    const rewardRef = db.collection('nova_social_rewards').doc(uid);
+    const result = await db.runTransaction(async tx => {
+      const conversationSnap = await tx.get(conversationRef);
+      const conversation = conversationSnap.exists ? conversationSnap.data() : null;
+      if (conversation && !novaConversationMember(conversation, uid))
+        throw new Error('CONVERSATION_FORBIDDEN');
+      const rewardSnap = await tx.get(rewardRef);
+      const reward = rewardSnap.exists ? rewardSnap.data() : {};
+      const sentCount = Number(reward.sentCount || 0) + 1;
+      const earnedMilestones = Math.floor(sentCount / 50);
+      const previousMilestones = Number(reward.earnedMilestones || 0);
+      const newlyEarned = Math.max(0, earnedMilestones - previousMilestones);
+      const points = Number(reward.points || 0) + newlyEarned * 10;
+      tx.set(conversationRef, {
+        participants: [uid, otherUid],
+        lastMessage: { text, senderUid: uid, senderName: author },
+        updatedAt: FieldValue.serverTimestamp(),
+        unread: { [uid]: 0, [otherUid]: Number(conversation?.unread?.[otherUid] || 0) + 1 }
+      }, { merge: true });
+      tx.set(messageRef, { senderUid: uid, text, createdAt: FieldValue.serverTimestamp() });
+      tx.set(rewardRef, { sentCount, earnedMilestones: earnedMilestones,
+        points, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return { points, sentCount, earned: newlyEarned * 10 };
+    });
+    await notifySocial(db, otherUid, { type: 'message', actorUid: uid, actorName: author,
+      text: 'sent you a message.' });
+    return res.status(201).json({ id: messageRef.id, text, senderUid: uid, ...result });
+  } catch (error) {
+    if (error.message === 'CONVERSATION_FORBIDDEN') return res.status(403).json({ error: 'Conversation access denied.' });
+    console.error('Direct-message send failed:', error.message);
+    return res.status(503).json({ error: 'Could not send your message. Please try again.' });
+  }
+});
+
+app.get('/api/social/rewards', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const snap = await getFirestore().collection('nova_social_rewards').doc(req.firebaseUser.uid).get();
+    const data = snap.exists ? snap.data() : {};
+    return res.json({ name: 'Nova Sparks', symbol: 'NSP', points: Number(data.points || 0),
+      sentCount: Number(data.sentCount || 0), messagesToNextReward: 50 - (Number(data.sentCount || 0) % 50),
+      pointsPerMilestone: 10 });
+  } catch (error) {
+    console.error('Social rewards read failed:', error.message);
+    return res.status(503).json({ error: 'Nova Sparks balance is temporarily unavailable.' });
+  }
+});
+
 app.get('/api/store/products', (_req, res) => {
   return res.json({ products: [
     { id: 'nova-theme', name: 'NOVA Theme Pack', category: 'Personalization', description: 'A coordinated set of NOVA-inspired interface themes.', price: 0, currency: 'USD' },
