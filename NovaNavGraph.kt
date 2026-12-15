@@ -73,7 +73,7 @@ enum class NovaDestination(val route: String, val label: String, val icon: Image
     HOME("home", "Home", Icons.Outlined.Dashboard),
     AI("ai", "AI", Icons.Outlined.AutoAwesome),
     TRADING("trading", "Learn", Icons.Outlined.School),
-    SOCIAL("social", "Social", Icons.Outlined.Public),
+    SOCIAL("social", "Social", Icons.Outlined.Groups),
     CHAT("chat", "Chat", Icons.Outlined.ChatBubbleOutline),
     NEWS("news", "News", Icons.Outlined.Newspaper),
     MARKET("market", "Market", Icons.Outlined.Storefront),
@@ -313,7 +313,12 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
         bottomBar = {
         val density = LocalDensity.current
         val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
-        if (!keyboardVisible) NavigationBar(containerColor = Color(0xFF111A31), contentColor = Color.White) {
+        if (!keyboardVisible) NavigationBar(
+            containerColor = if (selectedTheme == "Glass") Color(0x66202D49) else Color(0xFF111A31),
+            contentColor = Color.White,
+            modifier = Modifier.then(if (selectedTheme == "Glass") Modifier.padding(horizontal = 10.dp, vertical = 6.dp) else Modifier),
+            windowInsets = WindowInsets(0.dp)
+        ) {
             primaryDestinations.forEach { destination ->
                 NavigationBarItem(
                     selected = selectedTab == destination,
@@ -323,7 +328,11 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                             runCatching { toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 45) }
                         }
                     },
-                    icon = { Icon(destination.icon, contentDescription = destination.label) },
+                    icon = {
+                        Icon(destination.icon, contentDescription = destination.label,
+                            tint = if (selectedTab == destination) Color(0xFF8DEBFF) else Color(0xFFD6E2F5),
+                            modifier = Modifier.size(23.dp))
+                    },
                     label = { Text(localizedDestinationLabel(destination, appLanguage.value)) }
                 )
             }
@@ -528,7 +537,15 @@ private fun HomeScreen(
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x6659DDF5))
             ) {
                 Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Public, null, tint = Color(0xFF7CE8FF))
+                    Box(
+                        Modifier.size(34.dp).background(
+                            Brush.linearGradient(listOf(Color(0xFF7DEBFF), Color(0xFF8B7BFF), Color(0xFFDA8BFF))),
+                            RoundedCornerShape(12.dp)
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.Groups, null, tint = Color(0xFF10172D), modifier = Modifier.size(22.dp))
+                    }
                     Spacer(Modifier.width(9.dp))
                     Column {
                         Text("NOVA Social", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -941,6 +958,7 @@ private fun novaThemeColors(theme: String): List<Color> = when (theme) {
     "Ocean" -> listOf(Color(0xFF061A2B), Color(0xFF0B3650), Color(0xFF12647A))
     "Emerald" -> listOf(Color(0xFF061D1A), Color(0xFF103B32), Color(0xFF17634C))
     "Sunset" -> listOf(Color(0xFF24101D), Color(0xFF54233A), Color(0xFF7A3A36))
+    "Glass" -> listOf(Color(0xFF071827), Color(0xFF183A56), Color(0xFF344A70))
     else -> listOf(Color(0xFF070B19), Color(0xFF111735), Color(0xFF241447))
 }
 
@@ -1096,7 +1114,11 @@ private fun ToolsScreen(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F), contentColor = Color.White),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selectedTheme == "Glass") Color(0x552E4968) else Color(0xCC17233F),
+            contentColor = Color.White
+        ),
+        border = if (selectedTheme == "Glass") androidx.compose.foundation.BorderStroke(1.dp, Color(0x668DEBFF)) else null,
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1114,7 +1136,7 @@ private fun ToolsScreen(
             Text(if (isArabic) "سمة التطبيق" else if (isFrench) "Thème de l’application" else "App theme",
                 style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Violet", "Ocean", "Emerald", "Sunset").forEach { theme ->
+                listOf("Violet", "Ocean", "Emerald", "Sunset", "Glass").forEach { theme ->
                     FilterChip(selected = selectedTheme == theme, onClick = { onThemeChange(theme) }, label = { Text(theme) })
                 }
             }
