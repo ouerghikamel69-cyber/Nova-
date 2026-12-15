@@ -680,6 +680,10 @@ app.get('/api/social/calls/:callId', authAttemptLimit, requireFirebaseUser, asyn
     if (!snap.exists) return res.status(404).json({ error: 'Call not found.' });
     if (!callMember(snap.data(), req.firebaseUser.uid)) return res.status(403).json({ error: 'Call access denied.' });
     const data = snap.data();
+    if (data.status === 'ringing' && data.expiresAt && data.expiresAt.toMillis() <= Date.now()) {
+      await ref.update({ status: 'missed', endedAt: FieldValue.serverTimestamp() });
+      data.status = 'missed';
+    }
     const signals = await ref.collection('signals').limit(100).get();
     const pending = signals.docs.filter(d => d.data().toUid === req.firebaseUser.uid && !d.data().deliveredAt);
     const batch = getFirestore().batch();
@@ -701,7 +705,7 @@ app.post('/api/social/calls/:callId/answer', authAttemptLimit, requireFirebaseUs
       if (!snap.exists) throw new Error('CALL_NOT_FOUND');
       const c = snap.data();
       if (c.calleeUid !== req.firebaseUser.uid) throw new Error('CALL_FORBIDDEN');
-      if (c.status !== 'ringing') throw new Error('CALL_NOT_RINGING');
+      if (c.status !== 'ringing' || (c.expiresAt && c.expiresAt.toMillis() <= Date.now())) throw new Error('CALL_NOT_RINGING');
       tx.update(ref, { status: 'accepted', answeredAt: FieldValue.serverTimestamp() });
       return true;
     });
