@@ -410,8 +410,6 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.SHARE -> "NOVA Share"
             NovaDestination.ART_VISION -> "ArtVision"
             NovaDestination.FRAME_GEN -> "FrameGen"
-            NovaDestination.WALLET -> "المحفظة"
-            NovaDestination.SHARE -> "NOVA Share"
         }
         "Français" -> when (destination) {
             NovaDestination.HOME -> "Accueil"
@@ -427,8 +425,6 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.SHARE -> "NOVA Share"
             NovaDestination.ART_VISION -> "ArtVision"
             NovaDestination.FRAME_GEN -> "FrameGen"
-            NovaDestination.WALLET -> "Portefeuille"
-            NovaDestination.SHARE -> "NOVA Share"
         }
         else -> destination.label
     }
