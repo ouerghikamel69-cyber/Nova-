@@ -202,10 +202,15 @@ app.post('/api/social/posts/:postId/like', authAttemptLimit, requireFirebaseUser
       return !alreadyLiked;
     });
     if (liked) {
-      const post = await getFirestore().collection('nova_posts').doc(postId).get();
-      if (post.exists) await notifySocial(getFirestore(), post.data().uid, {
-        type: 'like', actorUid: req.firebaseUser.uid, actorName: socialDisplayName(req.firebaseUser), text: 'liked your post.'
-      });
+      try {
+        const post = await getFirestore().collection('nova_posts').doc(postId).get();
+        if (post.exists) await notifySocial(getFirestore(), post.data().uid, {
+          type: 'like', actorUid: req.firebaseUser.uid,
+          actorName: socialDisplayName(req.firebaseUser), text: 'liked your post.'
+        });
+      } catch (notificationError) {
+        console.error('Social like notification failed:', notificationError.message);
+      }
     }
     return res.json({ liked });
   } catch (error) {
