@@ -640,7 +640,7 @@ app.post('/api/social/calls', authAttemptLimit, requireFirebaseUser, callRateLim
     const calleeName = cleanText(recipient.data()?.displayName, 48) || 'NOVA member';
     await ref.create({ callerUid: uid, calleeUid, callerName, calleeName, callType,
       status: 'ringing', createdAt: FieldValue.serverTimestamp(),
-      expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 2 * 60 * 1000),
+      expiresAt: Timestamp.fromMillis(Date.now() + 2 * 60 * 1000),
       participants: [uid, calleeUid] });
     await notifySocial(db, calleeUid, { type: 'incoming_call', actorUid: uid,
       actorName: callerName, text: callType === 'video' ? 'is calling you (video).' : 'is calling you.' });
@@ -662,7 +662,7 @@ app.get('/api/social/calls/config', authAttemptLimit, requireFirebaseUser, (req,
 
 app.get('/api/social/calls/incoming', authAttemptLimit, requireFirebaseUser, async (req, res) => {
   try {
-    const db = getFirestore(), now = admin.firestore.Timestamp.now();
+    const db = getFirestore(), now = Timestamp.now();
     const snap = await db.collection('nova_social_calls').where('calleeUid', '==', req.firebaseUser.uid)
       .where('status', '==', 'ringing').limit(10).get();
     return res.json({ calls: snap.docs.filter(d => !d.data().expiresAt || d.data().expiresAt.toMillis() > now.toMillis())
@@ -753,7 +753,7 @@ app.post('/api/social/calls/:callId/signals', authAttemptLimit, requireFirebaseU
     if (!['ringing', 'accepted'].includes(call.status)) return res.status(409).json({ error: 'Call is no longer active.' });
     const toUid = call.callerUid === uid ? call.calleeUid : call.callerUid;
     await ref.collection('signals').add({ fromUid: uid, toUid, kind, payload,
-      createdAt: FieldValue.serverTimestamp(), expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 10 * 60 * 1000) });
+      createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + 10 * 60 * 1000) });
     return res.status(201).json({ queued: true });
   } catch (error) {
     console.error('WebRTC signaling failed:', error.message);
