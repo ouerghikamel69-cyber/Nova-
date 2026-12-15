@@ -128,28 +128,25 @@ function cleanText(value, maxLength = 1200) {
 
 app.get('/api/social/posts', authAttemptLimit, requireFirebaseUser, async (req, res) => {
   try {
-    const snapshot = await getFirestore().collection('nova_posts')
-      .orderBy('createdAt', 'desc').limit(50).get();
-    const posts = snapshot.docs.map(doc => {
+    const db = getFirestore();
+    let followingIds = [];
+    if (req.query.feed === 'following') {
+      const follows = await db.collection('nova_follows').where('followerUid', '==', req.firebaseUser.uid).limit(100).get();
+      followingIds = follows.docs.map(doc => doc.data().followingUid).filter(Boolean);
+    }
+    const snapshot = await db.collection('nova_posts').orderBy('createdAt', 'desc').limit(100).get();
+    const posts = snapshot.docs.filter(doc => req.query.feed !== 'following' ||
+      doc.data().uid === req.firebaseUser.uid || followingIds.includes(doc.data().uid)).slice(0, 50).map(doc => {
       const data = doc.data();
       const likes = Array.isArray(data.likes) ? data.likes : [];
-      return {
-        id: doc.id,
-        author: cleanText(data.author, 48) || 'NOVA member',
-        text: cleanText(data.text),
-        createdAt: data.createdAt?.toMillis?.() ?? null,
-        likes: likes.length,
-        liked: likes.includes(req.firebaseUser.uid),
-        mine: data.uid === req.firebaseUser.uid
-      };
+      return { id: doc.id, author: cleanText(data.author, 48) || 'NOVA member',
+        text: cleanText(data.text), createdAt: data.createdAt?.toMillis?.() ?? null,
+        likes: likes.length, liked: likes.includes(req.firebaseUser.uid), mine: data.uid === req.firebaseUser.uid };
     });
     return res.json({ posts });
   } catch (error) {
-    console.error('Social feed read failed:', JSON.stringify({
-      code: error?.code || null,
-      message: String(error?.message || 'unknown').slice(0, 240)
-    }));
-    return res.status(503).json({ error: 'NOVA Social could not access Firestore. The Firebase service-account credentials and Firestore project permissions must be checked by the project owner.' });
+    console.error('Social feed read failed:', JSON.stringify({ code: error?.code || null, message: String(error?.message || 'unknown').slice(0, 240) }));
+    return res.status(503).json({ error: 'NOVA Social could not access Firestore. Check the Firebase service-account credentials and Firestore project permissions.' });
   }
 });
 
@@ -190,6 +187,12 @@ app.post('/api/social/posts/:postId/like', authAttemptLimit, requireFirebaseUser
       });
       return !alreadyLiked;
     });
+    if (liked) {
+      const post = await getFirestore().collection('nova_posts').doc(postId).get();
+      if (post.exists) await notifySocial(getFirestore(), post.data().uid, {
+        type: 'like', actorUid: req.firebaseUser.uid, actorName: socialDisplayName(req.firebaseUser), text: 'liked your post.'
+      });
+    }
     return res.json({ liked });
   } catch (error) {
     if (error.message === 'POST_NOT_FOUND') return res.status(404).json({ error: 'Post not found.' });
@@ -232,10 +235,210 @@ app.post('/api/social/posts/:postId/comments', authAttemptLimit, requireFirebase
     const doc = await postRef.collection('comments').add({
       uid: user.uid, author, text, createdAt: FieldValue.serverTimestamp()
     });
+    await notifySocial(db, post.data().uid, {
+      type: 'comment', actorUid: user.uid, actorName: author, text: 'commented on your post.'
+    });
     return res.status(201).json({ id: doc.id, author, text });
   } catch (error) {
     console.error('Social comment create failed:', error.message);
     return res.status(503).json({ error: 'Could not publish your comment. Please try again.' });
+  }
+});
+
+
+function socialDisplayName(user) {
+  return cleanText(user?.name, 48) || cleanText(user?.email?.split('@')[0], 48) || 'NOVA member';
+}
+async function notifySocial(db, recipientUid, payload) {
+  if (!recipientUid || recipientUid === payload.actorUid) return;
+  await db.collection('nova_notifications').doc(recipientUid).collection('items').add({
+    ...payload, createdAt: FieldValue.serverTimestamp(), read: false
+  });
+}
+async function seedSocialGroups(collectionName, defaults) {
+  const db = getFirestore();
+  await Promise.all(defaults.map(item => db.collection(collectionName).doc(item.id).set({
+    name: item.name, description: item.description, updatedAt: FieldValue.serverTimestamp()
+  }, { merge: true })));
+  const snapshot = await db.collection(collectionName).orderBy('name').limit(50).get();
+  return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+}
+const defaultCommunities = [
+  { id: 'creative-lab', name: 'Creative Lab', description: 'Share original art, design ideas and creative projects.' },
+  { id: 'tech-talk', name: 'Tech Talk', description: 'Discuss technology, apps and beginner-friendly coding.' },
+  { id: 'study-hub', name: 'Study Hub', description: 'Learn together, exchange study tips and celebrate progress.' }
+];
+const defaultSpaces = [
+  { id: 'daily-ideas', name: 'Daily Ideas', description: 'A calm space for sharing one positive idea each day.' },
+  { id: 'maker-space', name: 'Maker Space', description: 'Build projects, ask questions and show what you create.' },
+  { id: 'language-corner', name: 'Language Corner', description: 'Practice languages respectfully with other learners.' }
+];
+
+app.get('/api/social/profile', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const db = getFirestore(), user = req.firebaseUser, ref = db.collection('nova_users').doc(user.uid);
+    const snap = await ref.get(), existing = snap.exists ? snap.data() : {};
+    const profile = { uid: user.uid, displayName: cleanText(existing.displayName, 48) || socialDisplayName(user), bio: cleanText(existing.bio, 160) };
+    if (!snap.exists) await ref.set({ ...profile, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    const [followers, following] = await Promise.all([
+      db.collection('nova_follows').where('followingUid', '==', user.uid).limit(500).get(),
+      db.collection('nova_follows').where('followerUid', '==', user.uid).limit(500).get()
+    ]);
+    return res.json({ profile, followers: followers.size, following: following.size });
+  } catch (error) {
+    console.error('Social profile read failed:', error.message);
+    return res.status(503).json({ error: 'Profile service is temporarily unavailable.' });
+  }
+});
+
+app.patch('/api/social/profile', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const displayName = cleanText(req.body?.displayName, 48), bio = cleanText(req.body?.bio, 160);
+  if (!displayName) return res.status(400).json({ error: 'Display name is required.' });
+  if (typeof req.body?.displayName !== 'string' || req.body.displayName.trim().length > 48 ||
+      typeof req.body?.bio !== 'string' || req.body.bio.length > 160) {
+    return res.status(400).json({ error: 'Profile fields exceed their allowed length.' });
+  }
+  try {
+    const db = getFirestore();
+    await db.collection('nova_users').doc(req.firebaseUser.uid).set({
+      uid: req.firebaseUser.uid, displayName, bio, updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    const posts = await db.collection('nova_posts').where('uid', '==', req.firebaseUser.uid).limit(100).get();
+    if (!posts.empty) {
+      const batch = db.batch();
+      posts.docs.forEach(doc => batch.update(doc.ref, { author: displayName }));
+      await batch.commit();
+    }
+    return res.json({ profile: { uid: req.firebaseUser.uid, displayName, bio } });
+  } catch (error) {
+    console.error('Social profile update failed:', error.message);
+    return res.status(503).json({ error: 'Could not update your profile right now.' });
+  }
+});
+
+app.get('/api/social/users', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const query = cleanText(req.query.q, 40);
+  if (query.length < 2) return res.json({ users: [] });
+  try {
+    const db = getFirestore();
+    const snap = await db.collection('nova_users').orderBy('displayName').startAt(query).endAt(query + '\uf8ff').limit(20).get();
+    const users = await Promise.all(snap.docs.filter(doc => doc.id !== req.firebaseUser.uid).map(async doc => {
+      const data = doc.data(), follow = await db.collection('nova_follows').doc(req.firebaseUser.uid + '_' + doc.id).get();
+      return { uid: doc.id, displayName: cleanText(data.displayName, 48) || 'NOVA member',
+        bio: cleanText(data.bio, 160), following: follow.exists };
+    }));
+    return res.json({ users });
+  } catch (error) {
+    console.error('Social user search failed:', error.message);
+    return res.status(503).json({ error: 'User search is temporarily unavailable.' });
+  }
+});
+
+app.post('/api/social/users/:uid/follow', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const targetUid = cleanText(req.params.uid, 128), currentUid = req.firebaseUser.uid;
+  if (!targetUid || targetUid === currentUid || !/^[A-Za-z0-9:_-]{1,128}$/.test(targetUid))
+    return res.status(400).json({ error: 'Invalid user.' });
+  try {
+    const db = getFirestore(), ref = db.collection('nova_follows').doc(currentUid + '_' + targetUid);
+    const following = await db.runTransaction(async tx => {
+      const existing = await tx.get(ref);
+      if (existing.exists) { tx.delete(ref); return false; }
+      tx.set(ref, { followerUid: currentUid, followingUid: targetUid, createdAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    if (following) await notifySocial(db, targetUid, {
+      type: 'follow', actorUid: currentUid, actorName: socialDisplayName(req.firebaseUser), text: 'started following you.'
+    });
+    return res.json({ following });
+  } catch (error) {
+    console.error('Social follow failed:', error.message);
+    return res.status(503).json({ error: 'Could not update follow status.' });
+  }
+});
+
+app.get('/api/social/communities', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const communities = await seedSocialGroups('nova_communities', defaultCommunities), db = getFirestore();
+    const memberships = await db.collection('nova_community_members').where('uid', '==', req.firebaseUser.uid).limit(100).get();
+    const joined = new Set(memberships.docs.map(doc => doc.data().communityId));
+    return res.json({ communities: communities.map(item => ({ ...item, joined: joined.has(item.id) })) });
+  } catch (error) {
+    console.error('Social communities read failed:', error.message);
+    return res.status(503).json({ error: 'Communities are temporarily unavailable.' });
+  }
+});
+app.post('/api/social/communities/:id/join', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const id = cleanText(req.params.id, 64);
+  if (!/^[a-z0-9-]{2,64}$/.test(id)) return res.status(400).json({ error: 'Invalid community.' });
+  try {
+    const db = getFirestore(), ref = db.collection('nova_community_members').doc(id + '_' + req.firebaseUser.uid);
+    const joined = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (snap.exists) { tx.delete(ref); return false; }
+      tx.set(ref, { communityId: id, uid: req.firebaseUser.uid, createdAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    return res.json({ joined });
+  } catch (error) {
+    console.error('Social community membership failed:', error.message);
+    return res.status(503).json({ error: 'Could not update community membership.' });
+  }
+});
+
+app.get('/api/social/spaces', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const spaces = await seedSocialGroups('nova_spaces', defaultSpaces), db = getFirestore();
+    const memberships = await db.collection('nova_space_members').where('uid', '==', req.firebaseUser.uid).limit(100).get();
+    const joined = new Set(memberships.docs.map(doc => doc.data().spaceId));
+    return res.json({ spaces: spaces.map(item => ({ ...item, joined: joined.has(item.id) })) });
+  } catch (error) {
+    console.error('Social spaces read failed:', error.message);
+    return res.status(503).json({ error: 'Spaces are temporarily unavailable.' });
+  }
+});
+app.post('/api/social/spaces/:id/join', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const id = cleanText(req.params.id, 64);
+  if (!/^[a-z0-9-]{2,64}$/.test(id)) return res.status(400).json({ error: 'Invalid space.' });
+  try {
+    const db = getFirestore(), ref = db.collection('nova_space_members').doc(id + '_' + req.firebaseUser.uid);
+    const joined = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (snap.exists) { tx.delete(ref); return false; }
+      tx.set(ref, { spaceId: id, uid: req.firebaseUser.uid, createdAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    return res.json({ joined });
+  } catch (error) {
+    console.error('Social space membership failed:', error.message);
+    return res.status(503).json({ error: 'Could not update space membership.' });
+  }
+});
+
+app.get('/api/social/notifications', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const snap = await getFirestore().collection('nova_notifications').doc(req.firebaseUser.uid)
+      .collection('items').orderBy('createdAt', 'desc').limit(40).get();
+    return res.json({ notifications: snap.docs.map(doc => ({
+      id: doc.id, type: doc.data().type || 'activity', actorName: cleanText(doc.data().actorName, 48) || 'NOVA member',
+      text: cleanText(doc.data().text, 180), createdAt: doc.data().createdAt?.toMillis?.() ?? null,
+      read: Boolean(doc.data().read)
+    })) });
+  } catch (error) {
+    console.error('Social notifications read failed:', error.message);
+    return res.status(503).json({ error: 'Notifications are temporarily unavailable.' });
+  }
+});
+app.post('/api/social/notifications/read', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const db = getFirestore(), snap = await db.collection('nova_notifications').doc(req.firebaseUser.uid)
+      .collection('items').where('read', '==', false).limit(100).get();
+    const batch = db.batch();
+    snap.docs.forEach(doc => batch.update(doc.ref, { read: true }));
+    if (!snap.empty) await batch.commit();
+    return res.json({ updated: snap.size });
+  } catch (error) {
+    console.error('Social notifications update failed:', error.message);
+    return res.status(503).json({ error: 'Could not update notifications.' });
   }
 });
 
