@@ -287,10 +287,11 @@ private fun LoginScreen(auth: FirebaseAuth) {
 @Composable
 private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     var selectedTab by remember { mutableStateOf(NovaDestination.HOME) }
-    val primaryDestinations = listOf(
-        NovaDestination.HOME, NovaDestination.AI, NovaDestination.TRADING,
-        NovaDestination.CHAT, NovaDestination.TOOLS
-    )
+    val primaryDestinations = if (selectedTab == NovaDestination.SOCIAL || selectedTab == NovaDestination.WALLET) {
+        listOf(NovaDestination.HOME, NovaDestination.TRADING, NovaDestination.SOCIAL, NovaDestination.WALLET, NovaDestination.PROFILE)
+    } else {
+        listOf(NovaDestination.HOME, NovaDestination.TRADING, NovaDestination.AI, NovaDestination.NEWS, NovaDestination.PROFILE)
+    }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova_preferences", Context.MODE_PRIVATE) }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_SYSTEM, 45) }
@@ -336,12 +337,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                 )
                 TextButton(onClick = { auth.signOut() }) { Text("Sign out", maxLines = 1) }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(NovaDestination.SOCIAL, NovaDestination.MARKET, NovaDestination.WALLET, NovaDestination.SHARE).forEach { item ->
-                    FilterChip(selected = selectedTab == item, onClick = { selectedTab = item },
-                        label = { Text(item.label) }, leadingIcon = { Icon(item.icon, null) })
-                }
-            }
+
             AnimatedContent(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 targetState = selectedTab,
@@ -362,6 +358,8 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                             NovaDestination.MARKET -> StoreScreen()
                             NovaDestination.WALLET -> WalletScreen()
                             NovaDestination.SHARE -> NovaShareScreen(user.email ?: "NOVA device")
+                            NovaDestination.PROFILE -> ProfileScreen(user.email ?: "NOVA account", onSignOut = { auth.signOut() })
+                            NovaDestination.NEWS -> InfoCard("NOVA Insights", "Explore useful updates, learning notes and AI insights.")
                             NovaDestination.TOOLS -> ToolsScreen(
                                 soundEnabled = soundEnabled,
                                 onSoundChange = {
@@ -421,13 +419,146 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
     }
 }
 
+
 @Composable
 private fun HomeScreen() {
-    PageHeading("NOVA", "Your workspace for learning, ideas and communication.")
-    InfoCard("AI Assistant", "Ask questions and explore ideas in the AI section.")
-    InfoCard("Learning", "Explore market concepts in a practice-only environment.")
-    InfoCard("Chat", "Write a message and keep a local conversation on this device.")
-    InfoCard("Tools", "A collection of useful tools will appear here.")
+    val accent = Color(0xFFB77CFF)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text("✦", color = Color(0xFFB98BFF), fontSize = 30.sp)
+                Spacer(Modifier.width(8.dp))
+                Text("NOVA", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = Color.White)
+            Spacer(Modifier.width(14.dp))
+            Icon(Icons.Outlined.AccountCircle, contentDescription = "Profile", tint = Color(0xFFD7C5FF), modifier = Modifier.size(30.dp))
+        }
+        OutlinedTextField(
+            value = "", onValueChange = {}, readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search", color = Color(0xFFB7B8CE)) },
+            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = Color(0xFFB7B8CE)) },
+            trailingIcon = { Icon(Icons.Outlined.Mic, null, tint = Color(0xFFB7B8CE)) },
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = Color(0xCC252943),
+                focusedContainerColor = Color(0xCC252943),
+                unfocusedBorderColor = Color(0x665B6388),
+                focusedBorderColor = Color(0xFF9A79FF),
+                unfocusedTextColor = Color.White,
+                focusedTextColor = Color.White
+            ),
+            singleLine = true
+        )
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(25.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xFF54D9FF), Color(0xFFB65CFF))))
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("Hello, NOVA", color = Color(0xFFB9C6E5), fontSize = 15.sp)
+                Text("How can I help you today?", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Box(
+                    Modifier.size(132.dp).background(
+                        Brush.radialGradient(listOf(Color(0xFF9CF5FF), Color(0xFF9A67E9), Color(0xFF29234C), Color.Transparent)),
+                        androidx.compose.foundation.shape.CircleShape
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(84.dp).background(
+                        Brush.linearGradient(listOf(Color(0xFF8CF4FF), Color(0xFF9D6BFF), Color(0xFFE4A6FF))),
+                        androidx.compose.foundation.shape.CircleShape
+                    ), contentAlignment = Alignment.Center) {
+                        Text("✧", color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Light)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf("Smart Chat", "Analyze", "Schedule").forEach { item ->
+                        Surface(color = Color(0xFF343550), shape = RoundedCornerShape(30.dp), modifier = Modifier.weight(1f)) {
+                            Text("✦ $item", color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 10.dp, horizontal = 3.dp), maxLines = 1)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    listOf("Creative Idea", "Code Assist").forEach { item ->
+                        Surface(color = Color(0xFF343550), shape = RoundedCornerShape(30.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                            Text("✦ $item", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                    }
+                }
+            }
+        }
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xCC1B2039))
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Today's Overview & Tasks", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFFB8B5D0))
+                }
+                LinearProgressIndicator(progress = { 0.78f }, modifier = Modifier.fillMaxWidth().height(7.dp), color = Color(0xFFB66EFF), trackColor = Color(0xFF34364F))
+                LinearProgressIndicator(progress = { 0.52f }, modifier = Modifier.fillMaxWidth().height(7.dp), color = Color(0xFF66BFFF), trackColor = Color(0xFF34364F))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(Triple("✓", "Task Completion", "78%"), Triple("♧", "AI Insights", "Ready"), Triple("▦", "Upcoming Meeting", "20 min")).forEach { item ->
+                        Card(Modifier.weight(1f), shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF30364F))) {
+                            Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(item.first, color = accent, fontSize = 22.sp)
+                                Text(item.second, color = Color(0xFFBFC5D9), fontSize = 10.sp, lineHeight = 13.sp)
+                                Text(item.third, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xCC1B2039))
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recent Activity & Creations", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFFB8B5D0))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(Triple("▤", "Marketing Strategy Draft", "Document"), Triple("✧", "AI Image Generated", "Creation"), Triple("</>", "Code Refinement", "Code")).forEach { item ->
+                        Card(Modifier.weight(1f), shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF30364F))) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(item.first, color = Color(0xFFBCA0FF), fontSize = 23.sp)
+                                Text(item.second, color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(item.third, color = Color(0xFFADB6D0), fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ProfileScreen(email: String, onSignOut: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PageHeading("Profile", "Your NOVA account and preferences.")
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D)), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Outlined.AccountCircle, null, tint = Color(0xFFB98BFF), modifier = Modifier.size(72.dp))
+                Text(email, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onSignOut) { Text("Sign out") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -761,140 +892,149 @@ private suspend fun novaBackendRequest(
     }
 }
 
+
 @Composable
 private fun SocialScreen() {
-    data class Post(
-        val id: String,
-        val author: String,
-        val text: String,
-        val likes: Int,
-        val liked: Boolean,
-        val mine: Boolean
-    )
+    data class Post(val id: String, val author: String, val text: String, val likes: Int, val liked: Boolean, val mine: Boolean)
     val posts = remember { mutableStateListOf<Post>() }
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var posting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Loading NOVA Social…") }
-
+    var message by remember { mutableStateOf("") }
+    var selectedFeed by remember { mutableStateOf("For You") }
     fun readPosts(json: JSONObject) {
         val array = json.optJSONArray("posts") ?: JSONArray()
         val loaded = buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
-                add(Post(
-                    id = item.optString("id"),
-                    author = item.optString("author", "NOVA member"),
-                    text = item.optString("text"),
-                    likes = item.optInt("likes"),
-                    liked = item.optBoolean("liked"),
-                    mine = item.optBoolean("mine")
-                ))
+                add(Post(item.optString("id"), item.optString("author", "NOVA member"), item.optString("text"), item.optInt("likes"), item.optBoolean("liked"), item.optBoolean("mine")))
             }
         }
-        posts.clear()
-        posts.addAll(loaded)
+        posts.clear(); posts.addAll(loaded)
     }
-
     LaunchedEffect(Unit) {
         runCatching { novaBackendRequest("/api/social/posts") }
-            .onSuccess { readPosts(it); message = if (posts.isEmpty()) "Be the first to share something positive." else "" }
+            .onSuccess { readPosts(it); if (posts.isEmpty()) message = "Be the first to share something positive." }
             .onFailure { message = it.message ?: "Could not load the feed." }
         loading = false
     }
-
-    PageHeading("NOVA Social", "A shared community feed for ideas and creativity.")
-    OutlinedTextField(
-        value = draft,
-        onValueChange = { if (it.length <= 1200) draft = it },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Write a post") },
-        placeholder = { Text("Share an idea with the NOVA community…") },
-        minLines = 2,
-        maxLines = 5
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("${draft.length}/1200", color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
-        Button(
-            enabled = draft.isNotBlank() && !posting,
-            onClick = {
-                val textToPost = draft.trim()
-                scope.launch {
-                    posting = true
-                    runCatching {
-                        novaBackendRequest("/api/social/posts", "POST", JSONObject().put("text", textToPost))
-                    }.onSuccess {
-                        draft = ""
-                        runCatching { novaBackendRequest("/api/social/posts") }
-                            .onSuccess { readPosts(it); message = "" }
-                            .onFailure { message = it.message ?: "Post published, but feed refresh failed." }
-                    }.onFailure { message = it.message ?: "Could not publish your post." }
-                    posting = false
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.ArrowBack, null, tint = Color.White)
+            Spacer(Modifier.width(10.dp))
+            Text("Nova Social", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Icon(Icons.Outlined.Search, null, tint = Color.White)
+            Spacer(Modifier.width(15.dp))
+            Icon(Icons.Outlined.Send, null, tint = Color.White)
+            Spacer(Modifier.width(15.dp))
+            Icon(Icons.Outlined.Notifications, null, tint = Color.White)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("For You", "Following", "Communities", "Spaces").forEach { tab ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { selectedFeed = tab }) {
+                    Text(tab, color = if (selectedFeed == tab) Color.White else Color(0xFF9FA6C1), fontSize = 12.sp)
+                    Spacer(Modifier.height(7.dp))
+                    Box(Modifier.width(65.dp).height(3.dp).background(if (selectedFeed == tab) Color(0xFFB46CFF) else Color.Transparent, RoundedCornerShape(3.dp)))
                 }
             }
-        ) { Text(if (posting) "Publishing…" else "Publish") }
-    }
-    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (message.isNotBlank()) {
-        Text(message, color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
-        if (!loading) TextButton(onClick = {
-            scope.launch {
-                loading = true
-                runCatching { novaBackendRequest("/api/social/posts") }
-                    .onSuccess { readPosts(it); message = if (posts.isEmpty()) "Be the first to share something positive." else "" }
-                    .onFailure { message = it.message ?: "Could not refresh the feed." }
-                loading = false
-            }
-        }) { Text("Refresh feed") }
-    }
-    posts.forEach { post ->
-        Card(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AccountCircle, null, tint = Color(0xFF8FE8FF))
-                    Spacer(Modifier.width(8.dp))
-                    Text(post.author, color = Color(0xFF8FE8FF), fontWeight = FontWeight.Bold)
-                }
-                Text(post.text, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            runCatching {
-                                novaBackendRequest("/api/social/posts/${post.id}/like", "POST", JSONObject())
-                            }.onSuccess {
-                                val index = posts.indexOfFirst { it.id == post.id }
-                                if (index >= 0) {
-                                    val nowLiked = it.optBoolean("liked")
-                                    posts[index] = post.copy(
-                                        liked = nowLiked,
-                                        likes = (post.likes + if (nowLiked) 1 else -1).coerceAtLeast(0)
-                                    )
-                                }
-                            }.onFailure { message = it.message ?: "Could not update like." }
-                        }
-                    }) {
-                        Icon(
-                            if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                            null,
-                            tint = if (post.liked) Color(0xFFFF8AA8) else Color(0xFFB8C7E8)
-                        )
-                        Text("  ${post.likes} likes")
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            listOf("You", "Ziad", "Lina", "Alex_AI", "Sami", "Elena").forEachIndexed { index, name ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(60.dp)) {
+                    Box(Modifier.size(58.dp).background(
+                        Brush.linearGradient(listOf(Color(0xFF62DFFF), Color(0xFFB66BFF), Color(0xFFFF9BCB))),
+                        androidx.compose.foundation.shape.CircleShape
+                    ).padding(3.dp).background(Color(0xFF171B32), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                        Text(if (index == 0) "+" else name.take(1), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (post.mine) Text("Your post", color = Color(0xFFB8C7E8), style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(5.dp))
+                    Text(if (index == 0) "Create Post" else name, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                    if (index == 1) Text("(Live)", color = Color(0xFFBDA0FF), fontSize = 9.sp)
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D))) {
+            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft, onValueChange = { if (it.length <= 1200) draft = it },
+                    modifier = Modifier.fillMaxWidth(), placeholder = { Text("Share an idea with the NOVA community…") },
+                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(14.dp)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(enabled = draft.isNotBlank() && !posting, onClick = {
+                        val content = draft.trim()
+                        scope.launch {
+                            posting = true
+                            runCatching { novaBackendRequest("/api/social/posts", "POST", JSONObject().put("text", content)) }
+                                .onSuccess {
+                                    draft = ""
+                                    runCatching { novaBackendRequest("/api/social/posts") }.onSuccess { readPosts(it); message = "" }
+                                        .onFailure { message = it.message ?: "Post published; refresh failed." }
+                                }.onFailure { message = it.message ?: "Could not publish your post." }
+                            posting = false
+                        }
+                    }) { Text(if (posting) "Publishing…" else "Publish") }
+                }
+            }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFB46CFF))
+        if (message.isNotBlank()) {
+            Text(message, color = Color(0xFFB8C7E8), fontSize = 12.sp)
+            if (!loading) TextButton(onClick = {
+                scope.launch {
+                    loading = true
+                    runCatching { novaBackendRequest("/api/social/posts") }.onSuccess { readPosts(it); message = "" }
+                        .onFailure { message = it.message ?: "Could not refresh the feed." }
+                    loading = false
+                }
+            }) { Text("Refresh feed") }
+        }
+        posts.forEach { post ->
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D))) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(38.dp).background(Brush.linearGradient(listOf(Color(0xFF7CE6FF), Color(0xFFBA78FF))), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                            Text(post.author.take(1).uppercase(), color = Color(0xFF10162A), fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(post.author, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("NOVA community", color = Color(0xFF9FA9C7), fontSize = 10.sp)
+                        }
+                        OutlinedButton(onClick = {}, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Follow", fontSize = 11.sp) }
+                    }
+                    Text(post.text, color = Color(0xFFF3F2FC), fontSize = 14.sp, lineHeight = 21.sp)
+                    Box(Modifier.fillMaxWidth().height(142.dp).background(
+                        Brush.linearGradient(listOf(Color(0xFF153C5C), Color(0xFF28234F), Color(0xFF47245D))),
+                        RoundedCornerShape(14.dp)
+                    ), contentAlignment = Alignment.Center) {
+                        Text("✧  NOVA AI  ✧", color = Color(0xFFB7EFFF), fontSize = 22.sp, fontWeight = FontWeight.Light)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { novaBackendRequest("/api/social/posts/${post.id}/like", "POST", JSONObject()) }
+                                    .onSuccess { response ->
+                                        val index = posts.indexOfFirst { it.id == post.id }
+                                        if (index >= 0) {
+                                            val likedNow = response.optBoolean("liked")
+                                            posts[index] = post.copy(liked = likedNow, likes = (post.likes + if (likedNow) 1 else -1).coerceAtLeast(0))
+                                        }
+                                    }.onFailure { message = it.message ?: "Could not update like." }
+                            }
+                        }) {
+                            Icon(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = if (post.liked) Color(0xFFFF8CA8) else Color(0xFFBEC6DD))
+                            Text(" ${post.likes}", color = Color(0xFFBEC6DD))
+                        }
+                        Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color(0xFFBEC6DD))
+                        Icon(Icons.Outlined.Repeat, null, tint = Color(0xFFBEC6DD))
+                        Icon(Icons.Outlined.BookmarkBorder, null, tint = Color(0xFFBEC6DD))
+                    }
                 }
             }
         }
     }
-    Text(
-        "Please keep posts respectful. Do not share private information, passwords or contact details.",
-        color = Color(0xFFB8C7E8),
-        style = MaterialTheme.typography.bodySmall
-    )
 }
 
 @Composable
