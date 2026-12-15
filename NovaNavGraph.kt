@@ -1252,8 +1252,10 @@ private suspend fun novaBackendRequest(
     }
     val jsonType = "application/json; charset=utf-8".toMediaType()
     val requestBody = body?.toString()?.toRequestBody(jsonType)
-    when (method) {
+    when (method.uppercase()) {
         "POST" -> builder.post(requestBody ?: "{}".toRequestBody(jsonType))
+        "PATCH" -> builder.patch(requestBody ?: "{}".toRequestBody(jsonType))
+        "PUT" -> builder.put(requestBody ?: "{}".toRequestBody(jsonType))
         "DELETE" -> builder.delete(requestBody)
         else -> builder.get()
     }
