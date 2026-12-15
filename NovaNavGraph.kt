@@ -1273,8 +1273,19 @@ private suspend fun novaBackendRequest(
 @Composable
 private fun SocialScreen() {
     data class Post(val id: String, val author: String, val text: String, val likes: Int, val liked: Boolean, val mine: Boolean)
+    data class Group(val id: String, val name: String, val description: String, val joined: Boolean)
+    data class Person(val uid: String, val name: String, val bio: String, val following: Boolean)
+    data class Story(val id: String, val author: String, val text: String)
+    data class Notice(val actor: String, val text: String)
+
     val posts = remember { mutableStateListOf<Post>() }
+    val groups = remember { mutableStateListOf<Group>() }
+    val people = remember { mutableStateListOf<Person>() }
+    val stories = remember { mutableStateListOf<Story>() }
+    val notices = remember { mutableStateListOf<Notice>() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
     var draft by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var posting by remember { mutableStateOf(false) }
@@ -1285,17 +1296,73 @@ private fun SocialScreen() {
     var commentDraft by remember { mutableStateOf("") }
     var commentLoading by remember { mutableStateOf(false) }
     var commentSending by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    fun readPosts(json: JSONObject) {
+
+    var profileName by remember { mutableStateOf("") }
+    var profileBio by remember { mutableStateOf("") }
+    var profileSaving by remember { mutableStateOf(false) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var showNotifications by remember { mutableStateOf(false) }
+    var showStoryComposer by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var storyDraft by remember { mutableStateOf("") }
+    var storySending by remember { mutableStateOf(false) }
+
+    suspend fun refreshPosts() {
+        val path = if (selectedFeed == "Following") "/api/social/posts?feed=following" else "/api/social/posts"
+        val json = novaBackendRequest(path)
         val array = json.optJSONArray("posts") ?: JSONArray()
         val loaded = buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
-                add(Post(item.optString("id"), item.optString("author", "NOVA member"), item.optString("text"), item.optInt("likes"), item.optBoolean("liked"), item.optBoolean("mine")))
+                add(Post(item.optString("id"), item.optString("author", "NOVA member"),
+                    item.optString("text"), item.optInt("likes"), item.optBoolean("liked"), item.optBoolean("mine")))
             }
         }
-        posts.clear(); posts.addAll(loaded)
+        posts.clear()
+        posts.addAll(loaded)
     }
+
+    suspend fun refreshGroups() {
+        val isCommunity = selectedFeed == "Communities"
+        val json = novaBackendRequest(if (isCommunity) "/api/social/communities" else "/api/social/spaces")
+        val array = json.optJSONArray(if (isCommunity) "communities" else "spaces") ?: JSONArray()
+        val loaded = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(Group(item.optString("id"), item.optString("name"),
+                    item.optString("description"), item.optBoolean("joined")))
+            }
+        }
+        groups.clear()
+        groups.addAll(loaded)
+    }
+
+    LaunchedEffect(selectedFeed) {
+        loading = true
+        message = ""
+        runCatching {
+            if (selectedFeed == "Communities" || selectedFeed == "Spaces") refreshGroups() else refreshPosts()
+        }.onFailure { message = it.message ?: "NOVA Social could not load this section." }
+        loading = false
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { novaBackendRequest("/api/social/profile") }.onSuccess { json ->
+            val profile = json.optJSONObject("profile") ?: JSONObject()
+            profileName = profile.optString("displayName")
+            profileBio = profile.optString("bio")
+        }
+        runCatching { novaBackendRequest("/api/social/stories") }.onSuccess { json ->
+            val array = json.optJSONArray("stories") ?: JSONArray()
+            stories.clear()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                stories.add(Story(item.optString("id"), item.optString("author"), item.optString("text")))
+            }
+        }
+    }
+
     LaunchedEffect(selectedPost?.id) {
         val post = selectedPost ?: return@LaunchedEffect
         commentLoading = true
@@ -1311,147 +1378,212 @@ private fun SocialScreen() {
             }.onFailure { message = it.message ?: "Could not load comments." }
         commentLoading = false
     }
-    LaunchedEffect(Unit) {
-        runCatching { novaBackendRequest("/api/social/posts") }
-            .onSuccess { readPosts(it); if (posts.isEmpty()) message = "Be the first to share something positive." }
-            .onFailure { message = it.message ?: "Could not load the feed." }
-        loading = false
-    }
+
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.ArrowBack, null, tint = Color.White)
-            Spacer(Modifier.width(10.dp))
-            Text("Nova Social", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.Search, null, tint = Color.White)
-            Spacer(Modifier.width(15.dp))
-            Icon(Icons.Outlined.Send, null, tint = Color.White)
-            Spacer(Modifier.width(15.dp))
-            Icon(Icons.Outlined.Notifications, null, tint = Color.White)
+            Text("NOVA Social", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = { showSearch = true }) {
+                Icon(Icons.Outlined.Search, contentDescription = "Search people", tint = Color.White)
+            }
+            IconButton(onClick = {
+                scope.launch {
+                    runCatching { novaBackendRequest("/api/social/notifications") }.onSuccess { json ->
+                        val array = json.optJSONArray("notifications") ?: JSONArray()
+                        notices.clear()
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            notices.add(Notice(item.optString("actorName"), item.optString("text")))
+                        }
+                        showNotifications = true
+                        runCatching { novaBackendRequest("/api/social/notifications/read", "POST", JSONObject()) }
+                    }.onFailure { message = it.message ?: "Could not load notifications." }
+                }
+            }) { Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = Color.White) }
+            IconButton(onClick = { showProfile = true }) {
+                Icon(Icons.Outlined.PersonOutline, contentDescription = "My profile", tint = Color.White)
+            }
         }
+
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("For You", "Following", "Communities", "Spaces").forEach { tab ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { selectedFeed = tab }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable { selectedFeed = tab }) {
                     Text(tab, color = if (selectedFeed == tab) Color.White else Color(0xFF9FA6C1), fontSize = 12.sp)
                     Spacer(Modifier.height(7.dp))
-                    Box(Modifier.width(65.dp).height(3.dp).background(if (selectedFeed == tab) Color(0xFFB46CFF) else Color.Transparent, RoundedCornerShape(3.dp)))
+                    Box(Modifier.width(65.dp).height(3.dp).background(
+                        if (selectedFeed == tab) Color(0xFFB46CFF) else Color.Transparent, RoundedCornerShape(3.dp)))
                 }
             }
         }
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0x55202A48))) {
-            Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFFBDA0FF))
-                Spacer(Modifier.width(9.dp))
-                Column {
-                    Text("NOVA Stories", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("Story publishing is being prepared. Posts, likes and comments are available now.",
+
+        if (selectedFeed == "For You" || selectedFeed == "Following") {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF202A48))) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFFBDA0FF))
+                        Spacer(Modifier.width(9.dp))
+                        Text("NOVA Stories · 24 hours", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { showStoryComposer = true }) { Text("Add story") }
+                    }
+                    if (stories.isEmpty()) Text("Share a short update that disappears after 24 hours.",
                         color = Color(0xFFB8C7E8), fontSize = 11.sp)
-                }
-            }
-        }
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D))) {
-            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = draft, onValueChange = { if (it.length <= 1200) draft = it },
-                    modifier = Modifier.fillMaxWidth(), placeholder = { Text("Share an idea with the NOVA community…") },
-                    minLines = 2, maxLines = 4, shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
-                        focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
-                        focusedBorderColor = Color(0xFFB46CFF), unfocusedBorderColor = Color(0xFFD1D5DB),
-                        focusedPlaceholderColor = Color(0xFF6B7280), unfocusedPlaceholderColor = Color(0xFF6B7280)
-                    )
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Button(enabled = draft.isNotBlank() && !posting, onClick = {
-                        val content = draft.trim()
-                        scope.launch {
-                            posting = true
-                            runCatching { novaBackendRequest("/api/social/posts", "POST", JSONObject().put("text", content)) }
-                                .onSuccess {
-                                    draft = ""
-                                    runCatching { novaBackendRequest("/api/social/posts") }.onSuccess { readPosts(it); message = "" }
-                                        .onFailure { message = it.message ?: "Post published; refresh failed." }
-                                }.onFailure { message = it.message ?: "Could not publish your post." }
-                            posting = false
+                    else stories.take(8).forEach { story ->
+                        Row(Modifier.fillMaxWidth().background(Color(0x332F3A60), RoundedCornerShape(12.dp)).padding(9.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(story.author, color = Color(0xFFBDA0FF), fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(92.dp), maxLines = 1)
+                            Text(story.text, color = Color.White, fontSize = 12.sp, maxLines = 2)
                         }
-                    }) { Text(if (posting) "Publishing…" else "Publish") }
+                    }
+                }
+            }
+
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF20243D))) {
+                Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = draft, onValueChange = { if (it.length <= 1200) draft = it },
+                        modifier = Modifier.fillMaxWidth(), placeholder = { Text("Share an idea with the NOVA community…") },
+                        minLines = 2, maxLines = 4, shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+                            focusedTextColor = Color(0xFF111827), unfocusedTextColor = Color(0xFF111827),
+                            focusedBorderColor = Color(0xFFB46CFF), unfocusedBorderColor = Color(0xFFD1D5DB),
+                            focusedPlaceholderColor = Color(0xFF6B7280), unfocusedPlaceholderColor = Color(0xFF6B7280)
+                        ))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Button(enabled = draft.isNotBlank() && !posting, onClick = {
+                            val content = draft.trim()
+                            scope.launch {
+                                posting = true
+                                runCatching { novaBackendRequest("/api/social/posts", "POST", JSONObject().put("text", content)) }
+                                    .onSuccess { draft = ""; runCatching { refreshPosts() }.onFailure { message = it.message ?: "Post published; refresh failed." } }
+                                    .onFailure { message = it.message ?: "Could not publish your post." }
+                                posting = false
+                            }
+                        }) { Text(if (posting) "Publishing…" else "Publish") }
+                    }
                 }
             }
         }
+
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFFB46CFF))
         if (message.isNotBlank()) {
-            Text(message, color = Color(0xFFB8C7E8), fontSize = 12.sp)
-            if (!loading) TextButton(onClick = {
+            Text(message, color = Color(0xFFFFC4D0), fontSize = 12.sp)
+            TextButton(onClick = {
                 scope.launch {
                     loading = true
-                    runCatching { novaBackendRequest("/api/social/posts") }.onSuccess { readPosts(it); message = "" }
-                        .onFailure { message = it.message ?: "Could not refresh the feed." }
+                    runCatching {
+                        if (selectedFeed == "Communities" || selectedFeed == "Spaces") refreshGroups() else refreshPosts()
+                    }.onFailure { message = it.message ?: "Refresh failed." }
                     loading = false
                 }
-            }) { Text("Refresh feed") }
+            }) { Text("Try again") }
         }
-        posts.forEach { post ->
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xCC20243D))) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(38.dp).background(Brush.linearGradient(listOf(Color(0xFF7CE6FF), Color(0xFFBA78FF))), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-                            Text(post.author.take(1).uppercase(), color = Color(0xFF10162A), fontWeight = FontWeight.Bold)
+
+        if (selectedFeed == "Communities" || selectedFeed == "Spaces") {
+            if (!loading && groups.isEmpty() && message.isBlank()) Text("No groups are available yet.", color = Color(0xFFB8C7E8))
+            groups.forEach { group ->
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF20243D))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (selectedFeed == "Communities") Icons.Outlined.Groups else Icons.Outlined.Forum,
+                                contentDescription = null, tint = Color(0xFF8FE8FF))
+                            Spacer(Modifier.width(10.dp))
+                            Text(group.name, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(if (group.joined) "JOINED" else "OPEN", color = Color(0xFFBDA0FF), fontSize = 10.sp)
                         }
-                        Spacer(Modifier.width(9.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(post.author, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("NOVA community", color = Color(0xFF9FA9C7), fontSize = 10.sp)
+                        Text(group.description, color = Color(0xFFB8C7E8), fontSize = 13.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    val route = if (selectedFeed == "Communities") "communities" else "spaces"
+                                    runCatching {
+                                        val response = novaBackendRequest("/api/social/" + route + "/" + group.id + "/join", "POST", JSONObject())
+                                        val index = groups.indexOfFirst { it.id == group.id }
+                                        if (index >= 0) groups[index] = group.copy(joined = response.optBoolean("joined"))
+                                    }.onFailure { message = it.message ?: "Could not update membership." }
+                                }
+                            }) { Text(if (group.joined) "Leave" else "Join") }
                         }
-                        Text("NOVA CREATOR", color = Color(0xFFBDA0FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text(post.text, color = Color(0xFFF3F2FC), fontSize = 14.sp, lineHeight = 21.sp)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Public, contentDescription = null, tint = Color(0xFF82E8FF), modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Shared with the NOVA community", color = Color(0xFF9FA9C7), fontSize = 11.sp)
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                runCatching { novaBackendRequest("/api/social/posts/${post.id}/like", "POST", JSONObject()) }
-                                    .onSuccess { response ->
-                                        val index = posts.indexOfFirst { it.id == post.id }
-                                        if (index >= 0) {
-                                            val likedNow = response.optBoolean("liked")
-                                            posts[index] = post.copy(liked = likedNow, likes = (post.likes + if (likedNow) 1 else -1).coerceAtLeast(0))
-                                        }
-                                    }.onFailure { message = it.message ?: "Could not update like." }
+                }
+            }
+        } else {
+            if (!loading && posts.isEmpty() && message.isBlank())
+                Text(if (selectedFeed == "Following") "Follow people to see their posts here." else "Be the first to share something positive.",
+                    color = Color(0xFFB8C7E8))
+            posts.forEach { post ->
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF20243D))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(38.dp).background(
+                                Brush.linearGradient(listOf(Color(0xFF7CE6FF), Color(0xFFBA78FF))),
+                                androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                                Text(post.author.take(1).uppercase(), color = Color(0xFF10162A), fontWeight = FontWeight.Bold)
                             }
-                        }) {
-                            Icon(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = if (post.liked) Color(0xFFFF8CA8) else Color(0xFFBEC6DD))
-                            Text(" ${post.likes}", color = Color(0xFFBEC6DD))
-                        }
-                        TextButton(onClick = { selectedPost = post; comments = emptyList(); commentDraft = "" }) {
-                            Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color(0xFFBEC6DD))
-                            Text(" Comment", color = Color(0xFFBEC6DD), fontSize = 11.sp)
-                        }
-                        TextButton(onClick = {
-                            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(android.content.Intent.EXTRA_TEXT, "NOVA Social • " + post.author + "\n" + post.text)
+                            Spacer(Modifier.width(9.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(post.author, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("NOVA community", color = Color(0xFF9FA9C7), fontSize = 10.sp)
                             }
-                            runCatching { context.startActivity(android.content.Intent.createChooser(share, "Share NOVA post")) }
-                                .onFailure { message = "Sharing is unavailable on this device." }
-                        }) {
-                            Icon(Icons.Outlined.Share, null, tint = Color(0xFFBEC6DD))
-                            Text(" Share", color = Color(0xFFBEC6DD), fontSize = 11.sp)
+                            if (post.mine) Text("YOU", color = Color(0xFFBDA0FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(post.text, color = Color(0xFFF3F2FC), fontSize = 14.sp, lineHeight = 21.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Public, contentDescription = null, tint = Color(0xFF82E8FF), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Shared with the NOVA community", color = Color(0xFF9FA9C7), fontSize = 11.sp)
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching { novaBackendRequest("/api/social/posts/" + post.id + "/like", "POST", JSONObject()) }
+                                        .onSuccess { response ->
+                                            val index = posts.indexOfFirst { it.id == post.id }
+                                            if (index >= 0) {
+                                                val likedNow = response.optBoolean("liked")
+                                                posts[index] = post.copy(liked = likedNow,
+                                                    likes = (post.likes + if (likedNow) 1 else -1).coerceAtLeast(0))
+                                            }
+                                        }.onFailure { message = it.message ?: "Could not update like." }
+                                }
+                            }) {
+                                Icon(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null,
+                                    tint = if (post.liked) Color(0xFFFF8CA8) else Color(0xFFBEC6DD))
+                                Text(" " + post.likes, color = Color(0xFFBEC6DD))
+                            }
+                            TextButton(onClick = { selectedPost = post; comments = emptyList(); commentDraft = "" }) {
+                                Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color(0xFFBEC6DD))
+                                Text(" Comment", color = Color(0xFFBEC6DD), fontSize = 11.sp)
+                            }
+                            TextButton(onClick = {
+                                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(android.content.Intent.EXTRA_TEXT, "NOVA Social • " + post.author + "\n" + post.text)
+                                }
+                                runCatching { context.startActivity(android.content.Intent.createChooser(share, "Share NOVA post")) }
+                                    .onFailure { message = "Sharing is unavailable on this device." }
+                            }) {
+                                Icon(Icons.Outlined.Share, null, tint = Color(0xFFBEC6DD))
+                                Text(" Share", color = Color(0xFFBEC6DD), fontSize = 11.sp)
+                            }
                         }
                     }
                 }
             }
         }
+
         selectedPost?.let { post ->
             AlertDialog(
                 onDismissRequest = { selectedPost = null },
                 title = { Text("Comments", color = Color.White) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (commentLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (comments.isEmpty() && !commentLoading) Text("No comments yet. Start the conversation.", color = Color(0xFFB8C7E8))
                         comments.forEach { (author, body) ->
@@ -1460,7 +1592,8 @@ private fun SocialScreen() {
                                 Text(body, color = Color.White, fontSize = 14.sp)
                             }
                         }
-                        OutlinedTextField(value = commentDraft, onValueChange = { if (it.length <= 600) commentDraft = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Write a comment") }, maxLines = 3)
+                        OutlinedTextField(value = commentDraft, onValueChange = { if (it.length <= 600) commentDraft = it },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Write a comment") }, maxLines = 3)
                     }
                 },
                 confirmButton = {
@@ -1469,8 +1602,10 @@ private fun SocialScreen() {
                         scope.launch {
                             commentSending = true
                             runCatching { novaBackendRequest("/api/social/posts/" + post.id + "/comments", "POST", JSONObject().put("text", body)) }
-                                .onSuccess { response -> comments = comments + (response.optString("author", "You") to response.optString("text", body)); commentDraft = "" }
-                                .onFailure { message = it.message ?: "Could not send comment." }
+                                .onSuccess { response ->
+                                    comments = comments + (response.optString("author", "You") to response.optString("text", body))
+                                    commentDraft = ""
+                                }.onFailure { message = it.message ?: "Could not send comment." }
                             commentSending = false
                         }
                     }) { Text(if (commentSending) "Sending…" else "Comment") }
@@ -1480,6 +1615,129 @@ private fun SocialScreen() {
             )
         }
     }
+
+    if (showProfile) AlertDialog(
+        onDismissRequest = { showProfile = false },
+        title = { Text("My NOVA profile", color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = profileName, onValueChange = { if (it.length <= 48) profileName = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Display name") }, singleLine = true)
+                OutlinedTextField(value = profileBio, onValueChange = { if (it.length <= 160) profileBio = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Bio · 160 characters") }, maxLines = 3)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = profileName.isNotBlank() && !profileSaving, onClick = {
+                scope.launch {
+                    profileSaving = true
+                    runCatching { novaBackendRequest("/api/social/profile", "PATCH",
+                        JSONObject().put("displayName", profileName.trim()).put("bio", profileBio.trim())) }
+                        .onSuccess { message = "Profile updated."; showProfile = false }
+                        .onFailure { message = it.message ?: "Could not save profile." }
+                    profileSaving = false
+                }
+            }) { Text(if (profileSaving) "Saving…" else "Save") }
+        },
+        dismissButton = { TextButton(onClick = { showProfile = false }) { Text("Cancel") } },
+        containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+    )
+
+    if (showSearch) AlertDialog(
+        onDismissRequest = { showSearch = false },
+        title = { Text("Find NOVA people", color = Color.White) },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Name (at least 2 letters)") }, singleLine = true)
+                Button(enabled = searchQuery.trim().length >= 2, onClick = {
+                    scope.launch {
+                        runCatching { novaBackendRequest("/api/social/users?q=" + Uri.encode(searchQuery.trim())) }
+                            .onSuccess { json ->
+                                val array = json.optJSONArray("users") ?: JSONArray()
+                                people.clear()
+                                for (i in 0 until array.length()) {
+                                    val item = array.optJSONObject(i) ?: continue
+                                    people.add(Person(item.optString("uid"), item.optString("displayName"),
+                                        item.optString("bio"), item.optBoolean("following")))
+                                }
+                            }.onFailure { message = it.message ?: "Search failed." }
+                    }
+                }) { Text("Search") }
+                people.forEach { person ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(person.name, color = Color.White, fontWeight = FontWeight.Bold)
+                            if (person.bio.isNotBlank()) Text(person.bio, color = Color(0xFFB8C7E8), fontSize = 11.sp)
+                        }
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { novaBackendRequest("/api/social/users/" + person.uid + "/follow", "POST", JSONObject()) }
+                                    .onSuccess { response ->
+                                        val index = people.indexOfFirst { it.uid == person.uid }
+                                        if (index >= 0) people[index] = person.copy(following = response.optBoolean("following"))
+                                    }.onFailure { message = it.message ?: "Could not update follow status." }
+                            }
+                        }) { Text(if (person.following) "Following" else "Follow") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showSearch = false }) { Text("Done") } },
+        containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+    )
+
+    if (showNotifications) AlertDialog(
+        onDismissRequest = { showNotifications = false },
+        title = { Text("Notifications", color = Color.White) },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (notices.isEmpty()) Text("No notifications yet.", color = Color(0xFFB8C7E8))
+                notices.forEach { notice ->
+                    Column(Modifier.fillMaxWidth().background(Color(0x332F3A60), RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        Text(notice.actor, color = Color(0xFFBDA0FF), fontWeight = FontWeight.Bold)
+                        Text(notice.text, color = Color.White, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showNotifications = false }) { Text("Close") } },
+        containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+    )
+
+    if (showStoryComposer) AlertDialog(
+        onDismissRequest = { showStoryComposer = false },
+        title = { Text("Share a 24-hour story", color = Color.White) },
+        text = {
+            OutlinedTextField(value = storyDraft, onValueChange = { if (it.length <= 240) storyDraft = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("Your update · 240 characters") }, maxLines = 4)
+        },
+        confirmButton = {
+            TextButton(enabled = storyDraft.isNotBlank() && !storySending, onClick = {
+                scope.launch {
+                    storySending = true
+                    runCatching { novaBackendRequest("/api/social/stories", "POST", JSONObject().put("text", storyDraft.trim())) }
+                        .onSuccess {
+                            storyDraft = ""
+                            runCatching { novaBackendRequest("/api/social/stories") }.onSuccess { json ->
+                                val array = json.optJSONArray("stories") ?: JSONArray()
+                                stories.clear()
+                                for (i in 0 until array.length()) {
+                                    val item = array.optJSONObject(i) ?: continue
+                                    stories.add(Story(item.optString("id"), item.optString("author"), item.optString("text")))
+                                }
+                            }
+                            showStoryComposer = false
+                        }.onFailure { message = it.message ?: "Could not publish story." }
+                    storySending = false
+                }
+            }) { Text(if (storySending) "Publishing…" else "Publish") }
+        },
+        dismissButton = { TextButton(onClick = { showStoryComposer = false }) { Text("Cancel") } },
+        containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+    )
 }
 
 @Composable
