@@ -389,7 +389,13 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                                     prefs.edit().putString("language", it).apply()
                                 }
                             )
-                            else -> HomeScreen()
+                            else -> HomeScreen(
+                                onOpenAi = { selectedTab = NovaDestination.AI },
+                                onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },
+                                onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN },
+                                onOpenSocial = { selectedTab = NovaDestination.SOCIAL },
+                                onOpenWallet = { selectedTab = NovaDestination.WALLET }
+                            )
                         }
                     }
                 }
