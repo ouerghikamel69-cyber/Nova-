@@ -695,7 +695,15 @@ private fun AiScreen(
 ) {
     var prompt by remember { mutableStateOf("") }
     val state by viewModel.uiState.collectAsState()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(state.messages.size, state.isLoading) {
+        val lastIndex = state.messages.size + if (state.isLoading) 1 else 0
+        if (lastIndex > 0) chatListState.animateScrollToItem(lastIndex - 1)
+    }
+    Column(
+        Modifier.fillMaxSize().imePadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
     PageHeading("NOVA AI", "Chat, create images and plan video concepts in one creative space.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(
@@ -735,7 +743,8 @@ private fun AiScreen(
             enabled = state.messages.isNotEmpty() && !state.isLoading) { Text("New conversation") }
     }
     LazyColumn(
-        Modifier.fillMaxWidth().weight(1f).heightIn(min = 100.dp),
+        state = chatListState,
+        modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 60.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(state.messages) { message ->
