@@ -636,6 +636,7 @@ app.post('/api/social/calls', authAttemptLimit, requireFirebaseUser, callRateLim
     const db = getFirestore(), ref = db.collection('nova_social_calls').doc();
     const callerName = socialDisplayName(req.firebaseUser);
     const recipient = await db.collection('nova_users').doc(calleeUid).get();
+    if (!recipient.exists) return res.status(404).json({ error: 'NOVA user was not found.' });
     const calleeName = cleanText(recipient.data()?.displayName, 48) || 'NOVA member';
     await ref.create({ callerUid: uid, calleeUid, callerName, calleeName, callType,
       status: 'ringing', createdAt: FieldValue.serverTimestamp(),
@@ -648,6 +649,15 @@ app.post('/api/social/calls', authAttemptLimit, requireFirebaseUser, callRateLim
     console.error('Call creation failed:', error.message);
     return res.status(503).json({ error: 'Could not start this call.' });
   }
+});
+
+app.get('/api/social/calls/config', authAttemptLimit, requireFirebaseUser, (req, res) => {
+  const urls = String(process.env.NOVA_TURN_URLS || '').split(',').map(v => v.trim()).filter(Boolean);
+  const iceServers = [{ urls: ['stun:stun.l.google.com:19302'] }];
+  if (urls.length && process.env.NOVA_TURN_USERNAME && process.env.NOVA_TURN_CREDENTIAL) {
+    iceServers.push({ urls, username: process.env.NOVA_TURN_USERNAME, credential: process.env.NOVA_TURN_CREDENTIAL });
+  }
+  return res.json({ iceServers, turnConfigured: iceServers.length > 1 });
 });
 
 app.get('/api/social/calls/incoming', authAttemptLimit, requireFirebaseUser, async (req, res) => {
@@ -670,10 +680,13 @@ app.get('/api/social/calls/:callId', authAttemptLimit, requireFirebaseUser, asyn
     if (!snap.exists) return res.status(404).json({ error: 'Call not found.' });
     if (!callMember(snap.data(), req.firebaseUser.uid)) return res.status(403).json({ error: 'Call access denied.' });
     const data = snap.data();
-    const signals = await ref.collection('signals').orderBy('createdAt', 'asc').limit(100).get();
+    const signals = await ref.collection('signals').limit(100).get();
+    const pending = signals.docs.filter(d => d.data().toUid === req.firebaseUser.uid && !d.data().deliveredAt);
+    const batch = getFirestore().batch();
+    pending.forEach(d => batch.update(d.ref, { deliveredAt: FieldValue.serverTimestamp() }));
+    if (pending.length) await batch.commit();
     return res.json({ call: publicCall(snap, req.firebaseUser.uid),
-      signals: signals.docs.filter(d => d.data().toUid === req.firebaseUser.uid)
-        .map(d => ({ id: d.id, fromUid: d.data().fromUid, kind: d.data().kind, payload: d.data().payload })) });
+      signals: pending.map(d => ({ id: d.id, fromUid: d.data().fromUid, kind: d.data().kind, payload: d.data().payload })) });
   } catch (error) {
     console.error('Call state lookup failed:', error.message);
     return res.status(503).json({ error: 'Could not load call state.' });
