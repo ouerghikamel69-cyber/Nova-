@@ -614,6 +614,7 @@ app.get('/api/social/rewards', authAttemptLimit, requireFirebaseUser, async (req
 
 
 const callRateLimit = rateLimit({ windowMs: 60_000, max: 8, keyFor: req => 'calls:' + req.firebaseUser.uid });
+const callPollLimit = rateLimit({ windowMs: 60_000, max: 120, keyFor: req => 'call-poll:' + req.firebaseUser.uid });
 function callMember(call, uid) {
   return call && (call.callerUid === uid || call.calleeUid === uid);
 }
@@ -660,7 +661,7 @@ app.get('/api/social/calls/config', authAttemptLimit, requireFirebaseUser, (req,
   return res.json({ iceServers, turnConfigured: iceServers.length > 1 });
 });
 
-app.get('/api/social/calls/incoming', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+app.get('/api/social/calls/incoming', requireFirebaseUser, callPollLimit, async (req, res) => {
   try {
     const db = getFirestore(), now = Timestamp.now();
     const snap = await db.collection('nova_social_calls').where('calleeUid', '==', req.firebaseUser.uid)
@@ -673,7 +674,7 @@ app.get('/api/social/calls/incoming', authAttemptLimit, requireFirebaseUser, asy
   }
 });
 
-app.get('/api/social/calls/:callId', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+app.get('/api/social/calls/:callId', requireFirebaseUser, callPollLimit, async (req, res) => {
   try {
     const ref = getFirestore().collection('nova_social_calls').doc(cleanText(req.params.callId, 128));
     const snap = await ref.get();
