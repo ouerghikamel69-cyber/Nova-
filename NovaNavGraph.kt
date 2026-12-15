@@ -9,6 +9,7 @@ import androidx.compose.ui.layout.ContentScale
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -310,7 +311,9 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
-        NavigationBar(containerColor = Color(0xCC111A31), contentColor = Color.White) {
+        val density = LocalDensity.current
+        val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+        if (!keyboardVisible) NavigationBar(containerColor = Color(0xFF111A31), contentColor = Color.White) {
             primaryDestinations.forEach { destination ->
                 NavigationBarItem(
                     selected = selectedTab == destination,
@@ -331,7 +334,12 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                 Brush.linearGradient(novaThemeColors(selectedTheme))
             )
         ) {
-        Column(Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Column(
+            Modifier.fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -701,8 +709,8 @@ private fun AiScreen(
         if (lastIndex > 0) chatListState.animateScrollToItem(lastIndex - 1)
     }
     Column(
-        Modifier.fillMaxSize().imePadding(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
     PageHeading("NOVA AI", "Chat, create images and plan video concepts in one creative space.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -744,7 +752,7 @@ private fun AiScreen(
     }
     LazyColumn(
         state = chatListState,
-        modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 60.dp),
+        modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 36.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(state.messages) { message ->
@@ -752,11 +760,10 @@ private fun AiScreen(
         }
         if (state.isLoading) item { InfoCard("NOVA", "Thinking…") }
     }
-    Spacer(Modifier.height(10.dp))
     OutlinedTextField(value = prompt, onValueChange = { prompt = it },
         modifier = Modifier.fillMaxWidth(),
         label = { Text("اكتب رسالتك / Message NOVA") },
-        minLines = 2, maxLines = 5, enabled = !state.isLoading,
+        minLines = 1, maxLines = 4, enabled = !state.isLoading,
         shape = RoundedCornerShape(24.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
@@ -769,7 +776,6 @@ private fun AiScreen(
             color = Color(0xFF111827), fontSize = 16.sp, lineHeight = 24.sp,
             textDirection = TextDirection.Content
         ))
-    Spacer(Modifier.height(8.dp))
     Button(onClick = { viewModel.submitPrompt(prompt, "general"); prompt = "" },
         modifier = Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && !state.isLoading) {
         if (state.isLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -943,7 +949,7 @@ private fun ChatScreen(viewModel: NovaAiViewModel = hiltViewModel()) {
     var draft by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
     val state by viewModel.uiState.collectAsState()
-    Column(Modifier.fillMaxSize().imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     PageHeading("NOVA Chat", "Your conversations, saved automatically.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = { showHistory = true }, enabled = state.history.isNotEmpty()) {
