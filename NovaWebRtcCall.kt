@@ -10,6 +10,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,7 +26,7 @@ private val novaCallHttp by lazy {
         .readTimeout(18, TimeUnit.SECONDS).build()
 }
 
-private suspend fun novaCallApi(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
+internal suspend fun novaCallApi(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
     val user = FirebaseAuth.getInstance().currentUser ?: error("Please sign in again.")
     val token = user.getIdToken(false).await().token?.takeIf { it.isNotBlank() }
         ?: user.getIdToken(true).await().token?.takeIf { it.isNotBlank() }
@@ -65,6 +66,8 @@ internal class NovaWebRtcCallController(
     private var textureHelper: SurfaceTextureHelper? = null
     private var egl: EglBase? = null
     private val closed = AtomicBoolean(false)
+    @Volatile private var remoteDescriptionSet = false
+    private val pendingIce = mutableListOf<IceCandidate>()
     private val main = Handler(Looper.getMainLooper())
 
     private fun state(value: String) = main.post { onState(value) }
@@ -196,16 +199,16 @@ internal class NovaWebRtcCallController(
         novaCallApi("/api/social/calls/$callId/answer", "POST")
     }
 
-    suspend fun pollSignals() {
-        if (closed.get()) return
+    suspend fun pollSignals(): Boolean {
+        if (closed.get()) return false
         val response = novaCallApi("/api/social/calls/$callId")
         val call = response.optJSONObject("call")
         val status = call?.optString("status").orEmpty()
         if (status == "ended" || status == "rejected" || status == "missed") {
             state(if (status == "rejected") "Call declined" else "Call ended")
-            return
+            return false
         }
-        val signals = response.optJSONArray("signals") ?: return
+        val signals = response.optJSONArray("signals") ?: return true
         for (i in 0 until signals.length()) {
             val item = signals.optJSONObject(i) ?: continue
             val payload = item.optJSONObject("payload") ?: continue
@@ -215,6 +218,8 @@ internal class NovaWebRtcCallController(
                     val description = SessionDescription(SessionDescription.Type.OFFER, payload.optString("sdp"))
                     peer?.setRemoteDescription(object : SdpObserver {
                         override fun onSetSuccess() {
+                            remoteDescriptionSet = true
+                            synchronized(pendingIce) { pendingIce.forEach { peer?.addIceCandidate(it) }; pendingIce.clear() }
                             peer?.createAnswer(sdpObserver {}, MediaConstraints())
                         }
                         override fun onSetFailure(error: String) { state("Could not receive call: $error") }
@@ -225,7 +230,11 @@ internal class NovaWebRtcCallController(
                 "answer" -> {
                     val description = SessionDescription(SessionDescription.Type.ANSWER, payload.optString("sdp"))
                     peer?.setRemoteDescription(object : SdpObserver {
-                        override fun onSetSuccess() { state("Connecting…") }
+                        override fun onSetSuccess() {
+                            remoteDescriptionSet = true
+                            synchronized(pendingIce) { pendingIce.forEach { peer?.addIceCandidate(it) }; pendingIce.clear() }
+                            state("Connecting…")
+                        }
                         override fun onSetFailure(error: String) { state("Could not connect: $error") }
                         override fun onCreateSuccess(desc: SessionDescription) {}
                         override fun onCreateFailure(error: String) {}
@@ -234,10 +243,12 @@ internal class NovaWebRtcCallController(
                 "ice" -> {
                     val candidate = IceCandidate(payload.optString("sdpMid"),
                         payload.optInt("sdpMLineIndex"), payload.optString("candidate"))
-                    peer?.addIceCandidate(candidate)
+                    if (remoteDescriptionSet) peer?.addIceCandidate(candidate)
+                    else synchronized(pendingIce) { pendingIce.add(candidate) }
                 }
             }
         }
+        return true
     }
 
     fun setMuted(muted: Boolean) { audioTrack?.setEnabled(!muted) }
@@ -267,7 +278,7 @@ internal class NovaWebRtcCallController(
 }
 
 private fun kotlinx.coroutines.CoroutineScope.launchSafe(block: suspend () -> Unit) {
-    kotlinx.coroutines.launch(this.coroutineContext) { runCatching { block() } }
+    this.launch { runCatching { block() } }
 }
 
 @Composable
