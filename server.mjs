@@ -70,6 +70,7 @@ app.get('/health', (_req, res) => {
     ok: true,
     firebaseAdminConfigured: firebaseAdminReady(),
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    openaiImageConfigured: Boolean(process.env.OPENAI_API_KEY),
     aiModel: 'gemini-3.5-flash-lite'
   });
 });
@@ -308,33 +309,44 @@ app.post('/api/artvision/generate', authAttemptLimit, requireFirebaseUser, artVi
     return res.status(400).json({ error: 'Image prompts must be 3–1800 characters.' });
   }
   if (!allowedStyles.has(style)) return res.status(400).json({ error: 'Choose a supported visual style.' });
-  if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'ArtVision is not configured on the server yet.' });
+  if (!process.env.OPENAI_API_KEY) return res.status(503).json({ error: 'ArtVision needs an OpenAI API key configured by the account owner.' });
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.1-flash-image',
-      contents: [{ role: 'user', parts: [{ text: 'Create one original image. Visual style: ' + style + '. User description: ' + prompt }] }],
-      config: { responseModalities: ['TEXT', 'IMAGE'] }
+    const openAiResponse = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + process.env.OPENAI_API_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'gpt-image-2.5-sunburst',
+        prompt: 'Create one original image. Visual style: ' + style + '. User description: ' + prompt,
+        size: '1024x1024'
+      }),
+      signal: AbortSignal.timeout(120000)
     });
-    const parts = response.candidates?.[0]?.content?.parts || [];
-    const imagePart = parts.find(part => part.inlineData?.data);
-    if (!imagePart) {
-      const note = parts.find(part => part.text)?.text;
-      return res.status(502).json({ error: cleanText(note, 300) || 'The image model did not return an image. Try a different description.' });
+    const payload = await openAiResponse.json().catch(() => ({}));
+    if (!openAiResponse.ok) {
+      console.error('ArtVision OpenAI request failed:', JSON.stringify({
+        status: openAiResponse.status,
+        code: payload?.error?.code || null,
+        type: payload?.error?.type || null
+      }));
+      return res.status(502).json({ error: openAiResponse.status === 401 || openAiResponse.status === 403
+        ? 'OpenAI image access is not enabled for this server account.'
+        : 'ArtVision could not generate this image right now. Check API access and try again.' });
     }
-    const mimeType = imagePart.inlineData.mimeType || 'image/png';
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
-      return res.status(502).json({ error: 'The image provider returned an unsupported format.' });
+    const imageBase64 = payload?.data?.[0]?.b64_json;
+    if (typeof imageBase64 !== 'string' || !imageBase64.length) {
+      return res.status(502).json({ error: 'OpenAI did not return an image. Please try a different description.' });
     }
-    return res.status(200).json({ imageBase64: imagePart.inlineData.data, mimeType, model: 'gemini-3.1-flash-image' });
+    return res.status(200).json({ imageBase64, mimeType: 'image/png', model: 'gpt-image-2.5-sunburst' });
   } catch (error) {
     console.error('ArtVision generation failed:', JSON.stringify({
       name: error?.name || 'Error',
-      status: error?.status || error?.error?.code || null,
-      message: String(error?.message || 'unknown').slice(0, 300)
+      message: String(error?.message || 'unknown').slice(0, 200)
     }));
-    return res.status(502).json({ error: 'ArtVision could not generate this image right now. Check model access and try again.' });
+    return res.status(502).json({ error: 'ArtVision could not reach the image service. Please try again later.' });
   }
 });
 
