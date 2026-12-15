@@ -56,9 +56,9 @@ function firebaseAdminReady() {
   if (!raw) return false;
   try {
     const serviceAccount = JSON.parse(raw);
-    // Render environment variables commonly store PEM newlines as literal \\n.
+    // Convert escaped PEM newlines from Render environment variables.
     if (typeof serviceAccount.private_key === 'string') {
-      serviceAccount.private_key = serviceAccount.private_key.replace(/\\\\n/g, '\\n');
+      serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, '\n');
     }
     if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccount.private_key) {
       throw new Error('Service account JSON is missing project_id, client_email or private_key.');
@@ -145,8 +145,11 @@ app.get('/api/social/posts', authAttemptLimit, requireFirebaseUser, async (req, 
     });
     return res.json({ posts });
   } catch (error) {
-    console.error('Social feed read failed:', error.message);
-    return res.status(503).json({ error: 'NOVA Social storage is unavailable. Check that Cloud Firestore is enabled for this Firebase project.' });
+    console.error('Social feed read failed:', JSON.stringify({
+      code: error?.code || null,
+      message: String(error?.message || 'unknown').slice(0, 240)
+    }));
+    return res.status(503).json({ error: 'NOVA Social could not access Firestore. The Firebase service-account credentials and Firestore project permissions must be checked by the project owner.' });
   }
 });
 
