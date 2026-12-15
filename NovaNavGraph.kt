@@ -406,7 +406,8 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                                 onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },
                                 onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN },
                                 onOpenSocial = { selectedTab = NovaDestination.SOCIAL },
-                                onOpenWallet = { selectedTab = NovaDestination.WALLET }
+                                onOpenWallet = { selectedTab = NovaDestination.WALLET },
+                                onOpenShare = { selectedTab = NovaDestination.SHARE }
                             )
                         }
                     }
