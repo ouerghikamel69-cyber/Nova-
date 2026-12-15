@@ -1066,6 +1066,12 @@ private fun SocialScreen() {
     var posting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var selectedFeed by remember { mutableStateOf("For You") }
+    var selectedPost by remember { mutableStateOf<Post?>(null) }
+    var comments by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var commentDraft by remember { mutableStateOf("") }
+    var commentLoading by remember { mutableStateOf(false) }
+    var commentSending by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     fun readPosts(json: JSONObject) {
         val array = json.optJSONArray("posts") ?: JSONArray()
         val loaded = buildList {
@@ -1075,6 +1081,21 @@ private fun SocialScreen() {
             }
         }
         posts.clear(); posts.addAll(loaded)
+    }
+    LaunchedEffect(selectedPost?.id) {
+        val post = selectedPost ?: return@LaunchedEffect
+        commentLoading = true
+        runCatching { novaBackendRequest("/api/social/posts/" + post.id + "/comments") }
+            .onSuccess { json ->
+                val array = json.optJSONArray("comments") ?: JSONArray()
+                comments = buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        add(item.optString("author", "NOVA member") to item.optString("text"))
+                    }
+                }
+            }.onFailure { message = it.message ?: "Could not load comments." }
+        commentLoading = false
     }
     LaunchedEffect(Unit) {
         runCatching { novaBackendRequest("/api/social/posts") }
@@ -1165,7 +1186,7 @@ private fun SocialScreen() {
                             Text(post.author, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Text("NOVA community", color = Color(0xFF9FA9C7), fontSize = 10.sp)
                         }
-                        OutlinedButton(onClick = {}, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Follow", fontSize = 11.sp) }
+                        Text("NOVA CREATOR", color = Color(0xFFBDA0FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(post.text, color = Color(0xFFF3F2FC), fontSize = 14.sp, lineHeight = 21.sp)
                     Box(Modifier.fillMaxWidth().height(142.dp).background(
@@ -1190,12 +1211,57 @@ private fun SocialScreen() {
                             Icon(if (post.liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null, tint = if (post.liked) Color(0xFFFF8CA8) else Color(0xFFBEC6DD))
                             Text(" ${post.likes}", color = Color(0xFFBEC6DD))
                         }
-                        Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color(0xFFBEC6DD))
-                        Icon(Icons.Outlined.Repeat, null, tint = Color(0xFFBEC6DD))
-                        Icon(Icons.Outlined.BookmarkBorder, null, tint = Color(0xFFBEC6DD))
+                        TextButton(onClick = { selectedPost = post; comments = emptyList(); commentDraft = "" }) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, null, tint = Color(0xFFBEC6DD))
+                            Text(" Comment", color = Color(0xFFBEC6DD), fontSize = 11.sp)
+                        }
+                        TextButton(onClick = {
+                            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, "NOVA Social • " + post.author + "\n" + post.text)
+                            }
+                            runCatching { context.startActivity(android.content.Intent.createChooser(share, "Share NOVA post")) }
+                                .onFailure { message = "Sharing is unavailable on this device." }
+                        }) {
+                            Icon(Icons.Outlined.Share, null, tint = Color(0xFFBEC6DD))
+                            Text(" Share", color = Color(0xFFBEC6DD), fontSize = 11.sp)
+                        }
                     }
                 }
             }
+        }
+        selectedPost?.let { post ->
+            AlertDialog(
+                onDismissRequest = { selectedPost = null },
+                title = { Text("Comments", color = Color.White) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (commentLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (comments.isEmpty() && !commentLoading) Text("No comments yet. Start the conversation.", color = Color(0xFFB8C7E8))
+                        comments.forEach { (author, body) ->
+                            Column {
+                                Text(author, color = Color(0xFFBDA0FF), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(body, color = Color.White, fontSize = 14.sp)
+                            }
+                        }
+                        OutlinedTextField(value = commentDraft, onValueChange = { if (it.length <= 600) commentDraft = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Write a comment") }, maxLines = 3)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = commentDraft.isNotBlank() && !commentSending, onClick = {
+                        val body = commentDraft.trim()
+                        scope.launch {
+                            commentSending = true
+                            runCatching { novaBackendRequest("/api/social/posts/" + post.id + "/comments", "POST", JSONObject().put("text", body)) }
+                                .onSuccess { response -> comments = comments + (response.optString("author", "You") to response.optString("text", body)); commentDraft = "" }
+                                .onFailure { message = it.message ?: "Could not send comment." }
+                            commentSending = false
+                        }
+                    }) { Text(if (commentSending) "Sending…" else "Comment") }
+                },
+                dismissButton = { TextButton(onClick = { selectedPost = null }) { Text("Close") } },
+                containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+            )
         }
     }
 }
