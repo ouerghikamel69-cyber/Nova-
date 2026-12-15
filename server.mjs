@@ -179,6 +179,47 @@ app.post('/api/social/posts/:postId/like', authAttemptLimit, requireFirebaseUser
   }
 });
 
+app.get('/api/social/posts/:postId/comments', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const postId = cleanText(req.params.postId, 128);
+  if (!/^[A-Za-z0-9_-]{10,128}$/.test(postId)) return res.status(400).json({ error: 'Invalid post.' });
+  try {
+    const db = getFirestore();
+    const post = await db.collection('nova_posts').doc(postId).get();
+    if (!post.exists) return res.status(404).json({ error: 'Post not found.' });
+    const snapshot = await db.collection('nova_posts').doc(postId).collection('comments')
+      .orderBy('createdAt', 'asc').limit(100).get();
+    return res.json({ comments: snapshot.docs.map(doc => ({
+      id: doc.id, author: cleanText(doc.data().author, 48) || 'NOVA member',
+      text: cleanText(doc.data().text, 600), createdAt: doc.data().createdAt?.toMillis?.() ?? null
+    })) });
+  } catch (error) {
+    console.error('Social comments read failed:', error.message);
+    return res.status(503).json({ error: 'Comments are temporarily unavailable.' });
+  }
+});
+
+app.post('/api/social/posts/:postId/comments', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  const postId = cleanText(req.params.postId, 128);
+  const text = cleanText(req.body?.text, 600);
+  if (!/^[A-Za-z0-9_-]{10,128}$/.test(postId)) return res.status(400).json({ error: 'Invalid post.' });
+  if (!text) return res.status(400).json({ error: 'Write a comment first.' });
+  try {
+    const db = getFirestore();
+    const postRef = db.collection('nova_posts').doc(postId);
+    const post = await postRef.get();
+    if (!post.exists) return res.status(404).json({ error: 'Post not found.' });
+    const user = req.firebaseUser;
+    const author = cleanText(user.name, 48) || cleanText(user.email?.split('@')[0], 48) || 'NOVA member';
+    const doc = await postRef.collection('comments').add({
+      uid: user.uid, author, text, createdAt: FieldValue.serverTimestamp()
+    });
+    return res.status(201).json({ id: doc.id, author, text });
+  } catch (error) {
+    console.error('Social comment create failed:', error.message);
+    return res.status(503).json({ error: 'Could not publish your comment. Please try again.' });
+  }
+});
+
 app.get('/api/store/products', (_req, res) => {
   return res.json({ products: [
     { id: 'nova-theme', name: 'NOVA Theme Pack', category: 'Personalization', description: 'A coordinated set of NOVA-inspired interface themes.', price: 0, currency: 'USD' },
