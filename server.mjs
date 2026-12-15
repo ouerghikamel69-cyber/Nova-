@@ -612,6 +612,138 @@ app.get('/api/social/rewards', authAttemptLimit, requireFirebaseUser, async (req
   }
 });
 
+
+const callRateLimit = rateLimit({ windowMs: 60_000, max: 8, keyFor: req => 'calls:' + req.firebaseUser.uid });
+function callMember(call, uid) {
+  return call && (call.callerUid === uid || call.calleeUid === uid);
+}
+function publicCall(doc, uid) {
+  const c = doc.data();
+  return { id: doc.id, callerUid: c.callerUid, calleeUid: c.calleeUid,
+    callerName: c.callerName, calleeName: c.calleeName, callType: c.callType,
+    status: c.status, createdAt: c.createdAt?.toMillis?.() ?? null,
+    isCaller: c.callerUid === uid };
+}
+
+// Create an authenticated one-to-one call room. WebRTC media stays peer-to-peer;
+// Firestore is used only for short-lived signaling messages.
+app.post('/api/social/calls', authAttemptLimit, requireFirebaseUser, callRateLimit, async (req, res) => {
+  const uid = req.firebaseUser.uid, calleeUid = cleanText(req.body?.calleeUid, 128);
+  const callType = req.body?.callType === 'video' ? 'video' : 'audio';
+  if (!calleeUid || uid === calleeUid || !/^[A-Za-z0-9:_-]{1,128}$/.test(calleeUid))
+    return res.status(400).json({ error: 'Choose a valid NOVA Social user to call.' });
+  try {
+    const db = getFirestore(), ref = db.collection('nova_social_calls').doc();
+    const callerName = socialDisplayName(req.firebaseUser);
+    const recipient = await db.collection('nova_users').doc(calleeUid).get();
+    const calleeName = cleanText(recipient.data()?.displayName, 48) || 'NOVA member';
+    await ref.create({ callerUid: uid, calleeUid, callerName, calleeName, callType,
+      status: 'ringing', createdAt: FieldValue.serverTimestamp(),
+      expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 2 * 60 * 1000),
+      participants: [uid, calleeUid] });
+    await notifySocial(db, calleeUid, { type: 'incoming_call', actorUid: uid,
+      actorName: callerName, text: callType === 'video' ? 'is calling you (video).' : 'is calling you.' });
+    return res.status(201).json({ call: { id: ref.id, calleeUid, calleeName, callType, status: 'ringing' } });
+  } catch (error) {
+    console.error('Call creation failed:', error.message);
+    return res.status(503).json({ error: 'Could not start this call.' });
+  }
+});
+
+app.get('/api/social/calls/incoming', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const db = getFirestore(), now = admin.firestore.Timestamp.now();
+    const snap = await db.collection('nova_social_calls').where('calleeUid', '==', req.firebaseUser.uid)
+      .where('status', '==', 'ringing').limit(10).get();
+    return res.json({ calls: snap.docs.filter(d => !d.data().expiresAt || d.data().expiresAt.toMillis() > now.toMillis())
+      .map(d => publicCall(d, req.firebaseUser.uid)) });
+  } catch (error) {
+    console.error('Incoming calls lookup failed:', error.message);
+    return res.status(503).json({ error: 'Could not check incoming calls.' });
+  }
+});
+
+app.get('/api/social/calls/:callId', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const ref = getFirestore().collection('nova_social_calls').doc(cleanText(req.params.callId, 128));
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Call not found.' });
+    if (!callMember(snap.data(), req.firebaseUser.uid)) return res.status(403).json({ error: 'Call access denied.' });
+    const data = snap.data();
+    const signals = await ref.collection('signals').orderBy('createdAt', 'asc').limit(100).get();
+    return res.json({ call: publicCall(snap, req.firebaseUser.uid),
+      signals: signals.docs.filter(d => d.data().toUid === req.firebaseUser.uid)
+        .map(d => ({ id: d.id, fromUid: d.data().fromUid, kind: d.data().kind, payload: d.data().payload })) });
+  } catch (error) {
+    console.error('Call state lookup failed:', error.message);
+    return res.status(503).json({ error: 'Could not load call state.' });
+  }
+});
+
+app.post('/api/social/calls/:callId/answer', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  try {
+    const ref = getFirestore().collection('nova_social_calls').doc(cleanText(req.params.callId, 128));
+    const result = await getFirestore().runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new Error('CALL_NOT_FOUND');
+      const c = snap.data();
+      if (c.calleeUid !== req.firebaseUser.uid) throw new Error('CALL_FORBIDDEN');
+      if (c.status !== 'ringing') throw new Error('CALL_NOT_RINGING');
+      tx.update(ref, { status: 'accepted', answeredAt: FieldValue.serverTimestamp() });
+      return true;
+    });
+    return res.json({ accepted: result });
+  } catch (error) {
+    const status = error.message === 'CALL_NOT_FOUND' ? 404 : error.message === 'CALL_FORBIDDEN' ? 403 : error.message === 'CALL_NOT_RINGING' ? 409 : 503;
+    return res.status(status).json({ error: status === 503 ? 'Could not answer call.' : error.message });
+  }
+});
+
+app.post('/api/social/calls/:callId/reject', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  return finishSocialCall(req, res, 'rejected');
+});
+app.post('/api/social/calls/:callId/end', authAttemptLimit, requireFirebaseUser, async (req, res) => {
+  return finishSocialCall(req, res, 'ended');
+});
+async function finishSocialCall(req, res, status) {
+  try {
+    const ref = getFirestore().collection('nova_social_calls').doc(cleanText(req.params.callId, 128));
+    await getFirestore().runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new Error('CALL_NOT_FOUND');
+      if (!callMember(snap.data(), req.firebaseUser.uid)) throw new Error('CALL_FORBIDDEN');
+      if (['ended', 'rejected', 'missed'].includes(snap.data().status)) return;
+      tx.update(ref, { status, endedAt: FieldValue.serverTimestamp() });
+    });
+    return res.json({ status });
+  } catch (error) {
+    const code = error.message === 'CALL_NOT_FOUND' ? 404 : error.message === 'CALL_FORBIDDEN' ? 403 : 503;
+    return res.status(code).json({ error: code === 503 ? 'Could not update call.' : error.message });
+  }
+}
+
+app.post('/api/social/calls/:callId/signals', authAttemptLimit, requireFirebaseUser, callRateLimit, async (req, res) => {
+  const kind = ['offer', 'answer', 'ice'].includes(req.body?.kind) ? req.body.kind : '';
+  const payload = req.body?.payload;
+  if (!kind || !payload || typeof payload !== 'object' || JSON.stringify(payload).length > 12000)
+    return res.status(400).json({ error: 'Invalid WebRTC signaling payload.' });
+  try {
+    const db = getFirestore(), ref = db.collection('nova_social_calls').doc(cleanText(req.params.callId, 128));
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: 'Call not found.' });
+    const call = snap.data(), uid = req.firebaseUser.uid;
+    if (!callMember(call, uid)) return res.status(403).json({ error: 'Call access denied.' });
+    if (!['ringing', 'accepted'].includes(call.status)) return res.status(409).json({ error: 'Call is no longer active.' });
+    const toUid = call.callerUid === uid ? call.calleeUid : call.callerUid;
+    await ref.collection('signals').add({ fromUid: uid, toUid, kind, payload,
+      createdAt: FieldValue.serverTimestamp(), expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 10 * 60 * 1000) });
+    return res.status(201).json({ queued: true });
+  } catch (error) {
+    console.error('WebRTC signaling failed:', error.message);
+    return res.status(503).json({ error: 'Could not send WebRTC signaling data.' });
+  }
+});
+
 app.get('/api/store/products', (_req, res) => {
   return res.json({ products: [
     { id: 'nova-theme', name: 'NOVA Theme Pack', category: 'Personalization', description: 'A coordinated set of NOVA-inspired interface themes.', price: 0, currency: 'USD' },
