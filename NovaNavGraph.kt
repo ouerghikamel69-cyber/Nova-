@@ -1972,9 +1972,18 @@ private fun NovaShareScreen(deviceName: String) {
             add(android.Manifest.permission.BLUETOOTH_CONNECT)
             add(android.Manifest.permission.BLUETOOTH_ADVERTISE)
         }
-        if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
-        if (android.os.Build.VERSION.SDK_INT < 31) add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            add(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                add(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        }
     }.toTypedArray()
+    val hasNearbyPermissions = permissionList.all {
+        context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         status = if (result.values.all { it }) "Permissions granted. Tap Start nearby." else "Nearby permissions are required."
     }
@@ -2085,13 +2094,19 @@ private fun NovaShareScreen(deviceName: String) {
     }
     Button(onClick = { permissionLauncher.launch(permissionList) }, modifier = Modifier.fillMaxWidth()) { Text("Allow nearby access") }
     Button(onClick = {
-        val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
-        val discoveryOptions = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
-        client.startAdvertising(deviceName, serviceId, lifecycle, advertising)
-            .addOnFailureListener { status = "Could not advertise: ${it.localizedMessage}" }
-        client.startDiscovery(serviceId, discovery, discoveryOptions)
-            .addOnSuccessListener { active = true; status = "Looking for nearby NOVA devices…" }
-            .addOnFailureListener { status = "Discovery failed: ${it.localizedMessage}" }
+        if (!hasNearbyPermissions) {
+            status = "Grant nearby-device permissions, then tap Start nearby again."
+            permissionLauncher.launch(permissionList)
+        } else {
+            val advertising = AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+            val discoveryOptions = DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+            client.startAdvertising(deviceName, serviceId, lifecycle, advertising)
+                .addOnSuccessListener { status = "This device is visible to nearby NOVA devices." }
+                .addOnFailureListener { status = "Could not advertise: ${it.localizedMessage}" }
+            client.startDiscovery(serviceId, discovery, discoveryOptions)
+                .addOnSuccessListener { active = true; status = "Looking for nearby NOVA devices…" }
+                .addOnFailureListener { status = "Discovery failed: ${it.localizedMessage}" }
+        }
     }, modifier = Modifier.fillMaxWidth()) { Text("Start nearby") }
     OutlinedButton(onClick = { client.stopAdvertising(); client.stopDiscovery(); active = false; status = "Discovery stopped." },
         modifier = Modifier.fillMaxWidth()) { Text("Stop") }
