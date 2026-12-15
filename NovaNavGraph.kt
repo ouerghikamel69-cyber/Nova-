@@ -1331,6 +1331,97 @@ private fun SocialScreen() {
     var searchQuery by remember { mutableStateOf("") }
     var storyDraft by remember { mutableStateOf("") }
     var storySending by remember { mutableStateOf(false) }
+    var activeCallId by remember { mutableStateOf<String?>(null) }
+    var activeCallPeerName by remember { mutableStateOf("") }
+    var activeCallType by remember { mutableStateOf("audio") }
+    var activeCallIsCaller by remember { mutableStateOf(false) }
+    var activeCallController by remember { mutableStateOf<NovaWebRtcCallController?>(null) }
+    var callStatus by remember { mutableStateOf("Preparing call…") }
+    var remoteVideoTrack by remember { mutableStateOf<org.webrtc.VideoTrack?>(null) }
+    var incomingCall by remember { mutableStateOf<JSONObject?>(null) }
+    var pendingCallUid by remember { mutableStateOf("") }
+    var pendingCallName by remember { mutableStateOf("") }
+    var pendingCallType by remember { mutableStateOf("audio") }
+    var pendingIncomingCall by remember { mutableStateOf<JSONObject?>(null) }
+    var callMuted by remember { mutableStateOf(false) }
+    var callCameraEnabled by remember { mutableStateOf(true) }
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val audioGranted = grants[android.Manifest.permission.RECORD_AUDIO] == true
+        val cameraGranted = pendingCallType != "video" || grants[android.Manifest.permission.CAMERA] == true
+        if (!audioGranted || !cameraGranted) {
+            message = "Microphone\${if (pendingCallType == "video") " and camera" else ""} permission is needed for this call."
+            pendingIncomingCall = null
+        } else {
+            scope.launch {
+                runCatching {
+                    val incoming = pendingIncomingCall
+                    if (incoming != null) {
+                        activeCallId = incoming.optString("id")
+                        activeCallPeerName = incoming.optString("callerName", "NOVA member")
+                        activeCallType = incoming.optString("callType", "audio")
+                        activeCallIsCaller = false
+                        incomingCall = null
+                        pendingIncomingCall = null
+                    } else {
+                        val result = novaBackendRequest("/api/social/calls", "POST",
+                            JSONObject().put("calleeUid", pendingCallUid).put("callType", pendingCallType))
+                        val call = result.optJSONObject("call") ?: error("Call could not be created.")
+                        activeCallId = call.optString("id")
+                        activeCallPeerName = pendingCallName
+                        activeCallType = pendingCallType
+                        activeCallIsCaller = true
+                    }
+                }.onFailure { message = it.message ?: "Could not start this call." }
+            }
+        }
+    }
+
+    fun requestCallPermissions(uid: String, name: String, type: String, incoming: JSONObject? = null) {
+        pendingCallUid = uid
+        pendingCallName = name
+        pendingCallType = type
+        pendingIncomingCall = incoming
+        val permissions = if (type == "video")
+            arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+        else arrayOf(android.Manifest.permission.RECORD_AUDIO)
+        callPermissionLauncher.launch(permissions)
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (activeCallId == null && incomingCall == null) {
+                runCatching { novaBackendRequest("/api/social/calls/incoming") }.onSuccess { result ->
+                    val calls = result.optJSONArray("calls")
+                    if (calls != null && calls.length() > 0) incomingCall = calls.optJSONObject(0)
+                }
+            }
+            delay(3500)
+        }
+    }
+
+    LaunchedEffect(activeCallId) {
+        val id = activeCallId ?: return@LaunchedEffect
+        val controller = NovaWebRtcCallController(context, id, activeCallType == "video",
+            onState = { callStatus = it }, onRemoteVideo = { remoteVideoTrack = it })
+        activeCallController = controller
+        callStatus = if (activeCallIsCaller) "Calling $activeCallPeerName…" else "Joining $activeCallPeerName…"
+        try {
+            if (activeCallIsCaller) controller.startOffer() else controller.acceptIncoming()
+            while (controller.pollSignals()) delay(900)
+        } catch (error: Exception) {
+            callStatus = error.message ?: "Call connection failed."
+        }
+    }
+
+    DisposableEffect(activeCallId) {
+        onDispose {
+            activeCallController?.release()
+            activeCallController = null
+            remoteVideoTrack = null
+        }
+    }
+
 
     suspend fun refreshPosts() {
         val path = if (selectedFeed == "Following") "/api/social/posts?feed=following" else "/api/social/posts"
@@ -1704,6 +1795,12 @@ private fun SocialScreen() {
                                     }.onFailure { message = it.message ?: "Could not update follow status." }
                             }
                         }) { Text(if (person.following) "Following" else "Follow") }
+                        IconButton(onClick = { requestCallPermissions(person.uid, person.name, "audio") }) {
+                            Icon(Icons.Outlined.Call, contentDescription = "Voice call", tint = Color(0xFF8FE8FF))
+                        }
+                        IconButton(onClick = { requestCallPermissions(person.uid, person.name, "video") }) {
+                            Icon(Icons.Outlined.Videocam, contentDescription = "Video call", tint = Color(0xFFBDA0FF))
+                        }
                     }
                 }
             }
@@ -1730,6 +1827,77 @@ private fun SocialScreen() {
         confirmButton = { TextButton(onClick = { showNotifications = false }) { Text("Close") } },
         containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
     )
+
+
+    if (incomingCall != null && activeCallId == null) {
+        val incoming = incomingCall!!
+        AlertDialog(
+            onDismissRequest = { incomingCall = null },
+            title = { Text("Incoming NOVA call", color = Color.White) },
+            text = { Text("\${incoming.optString("callerName", "NOVA member")} is calling you (\${incoming.optString("callType", "audio")}).", color = Color.White) },
+            confirmButton = {
+                TextButton(onClick = {
+                    requestCallPermissions(incoming.optString("callerUid"),
+                        incoming.optString("callerName", "NOVA member"),
+                        incoming.optString("callType", "audio"), incoming)
+                }) { Text("Accept") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { novaBackendRequest("/api/social/calls/\${incoming.optString("id")}/reject", "POST", JSONObject()) }
+                        incomingCall = null
+                    }
+                }) { Text("Decline") }
+            },
+            containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+        )
+    }
+
+    if (activeCallId != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (activeCallType == "video") "NOVA video call" else "NOVA voice call", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(activeCallPeerName, color = Color(0xFFBDA0FF), fontWeight = FontWeight.Bold)
+                    if (remoteVideoTrack != null) NovaRemoteVideoView(remoteVideoTrack!!, Modifier.fillMaxWidth().height(210.dp))
+                    else if (activeCallType == "video") {
+                        Box(Modifier.fillMaxWidth().height(150.dp).background(Color(0xFF111827), RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Videocam, contentDescription = null, tint = Color(0xFFBDA0FF), modifier = Modifier.size(42.dp))
+                        }
+                    }
+                    Text(callStatus, color = Color.White, fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            callMuted = !callMuted
+                            activeCallController?.setMuted(callMuted)
+                        }, modifier = Modifier.weight(1f)) { Text(if (callMuted) "Unmute" else "Mute") }
+                        if (activeCallType == "video") OutlinedButton(onClick = {
+                            callCameraEnabled = !callCameraEnabled
+                            activeCallController?.setCameraEnabled(callCameraEnabled)
+                        }, modifier = Modifier.weight(1f)) { Text(if (callCameraEnabled) "Camera off" else "Camera on") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val id = activeCallId
+                        runCatching { if (id != null) novaBackendRequest("/api/social/calls/$id/end", "POST", JSONObject()) }
+                        activeCallController?.release()
+                        activeCallController = null
+                        activeCallId = null
+                        remoteVideoTrack = null
+                        callMuted = false
+                        callCameraEnabled = true
+                    }
+                }) { Text("End call", color = Color(0xFFFF8A9A)) }
+            },
+            containerColor = Color(0xFF20243D), titleContentColor = Color.White, textContentColor = Color.White
+        )
+    }
 
     if (showStoryComposer) AlertDialog(
         onDismissRequest = { showStoryComposer = false },
