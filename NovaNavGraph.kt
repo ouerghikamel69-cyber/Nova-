@@ -2049,7 +2049,7 @@ private fun NovaShareScreen(deviceName: String) {
         object : EndpointDiscoveryCallback() {
             override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
                 endpoints[endpointId] = info.endpointName
-                client.requestConnection(deviceName, endpointId, lifecycle)
+                status = "Found nearby NOVA device: ${info.endpointName}. Tap Connect to pair."
             }
             override fun onEndpointLost(endpointId: String) { endpoints.remove(endpointId) }
         }
@@ -2086,10 +2086,37 @@ private fun NovaShareScreen(deviceName: String) {
             }
         }
     }
-    if (endpoints.isNotEmpty()) {
-        Text("Nearby NOVA devices", color = Color.White, fontWeight = FontWeight.Bold)
-        endpoints.forEach { (id, name) ->
-            Text("$name ${if (connectedId == id) "• Connected" else "• Found"}", color = Color(0xFFB8C7E8))
+    Text("Nearby NOVA devices", color = Color.White, fontWeight = FontWeight.Bold)
+    if (endpoints.isEmpty()) {
+        Text(if (active) "Searching for nearby devices…" else "No devices found yet. Tap Start nearby on both NOVA phones.",
+            color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
+    } else {
+        endpoints.toMap().forEach { (id, name) ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF182B4B))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(if (connectedId == id) "Connected" else "Nearby • Ready to connect",
+                            color = Color(0xFFB8C7E8), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (connectedId == id) {
+                        Text("Connected", color = Color(0xFF8FE8FF))
+                    } else {
+                        Button(onClick = {
+                            status = "Requesting connection to $name…"
+                            client.requestConnection(deviceName, id, lifecycle)
+                                .addOnFailureListener { status = "Could not connect to $name: ${it.localizedMessage}" }
+                        }) { Text("Connect") }
+                    }
+                }
+            }
         }
     }
     Button(onClick = { permissionLauncher.launch(permissionList) }, modifier = Modifier.fillMaxWidth()) { Text("Allow nearby access") }
