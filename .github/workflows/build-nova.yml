@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+
 concurrency:
   group: nova-apk-${{ github.ref }}
   cancel-in-progress: true
@@ -256,9 +259,11 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace || (echo "Retrying once after a dependency repository hiccup..." && sleep 15 && ./gradlew assembleDebug --stacktrace)
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Publish APK download release
+        uses: softprops/action-gh-release@v2
         with:
-          name: NovaSuperApp
-          path: project/**/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          tag_name: nova-build-${{ github.run_number }}
+          name: NOVA Android Build #${{ github.run_number }}
+          body: Automated NOVA Android APK build. This is a debug build for testing, not a store-certified production release.
+          files: project/**/build/outputs/apk/debug/*.apk
+          fail_on_unmatched_files: true
