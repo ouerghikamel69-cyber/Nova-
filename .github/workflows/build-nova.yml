@@ -6,6 +6,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: nova-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -250,7 +254,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --stacktrace || (echo "Retrying once after a dependency repository hiccup..." && sleep 15 && ./gradlew assembleDebug --stacktrace)
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
