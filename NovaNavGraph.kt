@@ -374,7 +374,8 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                                 onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },
                                 onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN },
                                 onOpenSocial = { selectedTab = NovaDestination.SOCIAL },
-                                onOpenWallet = { selectedTab = NovaDestination.WALLET }
+                                onOpenWallet = { selectedTab = NovaDestination.WALLET },
+                                onOpenShare = { selectedTab = NovaDestination.SHARE }
                             )
                             NovaDestination.TRADING -> LearningScreen()
                             NovaDestination.SOCIAL -> SocialScreen()
@@ -460,7 +461,8 @@ private fun HomeScreen(
     onOpenArtVision: () -> Unit,
     onOpenFrameGen: () -> Unit,
     onOpenSocial: () -> Unit,
-    onOpenWallet: () -> Unit
+    onOpenWallet: () -> Unit,
+    onOpenShare: () -> Unit
 ) {
     val accent = Color(0xFFB77CFF)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -539,6 +541,22 @@ private fun HomeScreen(
                         Text("Demo credits", color = Color(0xFFB7C5E7), fontSize = 10.sp)
                     }
                 }
+            }
+        }
+        Card(
+            Modifier.fillMaxWidth().clickable(onClick = onOpenShare),
+            shape = RoundedCornerShape(17.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF17364A)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x6670E6FF))
+        ) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Share, null, tint = Color(0xFF8FE8FF), modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("NOVA Share", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Send photos, videos and files to nearby NOVA devices", color = Color(0xFFB8C7E8), fontSize = 11.sp)
+                }
+                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF8FE8FF))
             }
         }
         OutlinedTextField(
