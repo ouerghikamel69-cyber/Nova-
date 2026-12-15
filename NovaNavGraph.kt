@@ -297,9 +297,9 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova_preferences", Context.MODE_PRIVATE) }
-    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_SYSTEM, 45) }
+    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_SYSTEM, 24) }
     DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
-    var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", true)) }
+    var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", false)) }
     val appLanguage = remember { mutableStateOf(prefs.getString("language", "English") ?: "English") }
     Scaffold(
         containerColor = Color.Transparent,
@@ -311,7 +311,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                     onClick = {
                         selectedTab = destination
                         if (soundEnabled) {
-                            runCatching { toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 55) }
+                            runCatching { toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, 45) }
                         }
                     },
                     icon = { Icon(destination.icon, contentDescription = destination.label) },
@@ -363,7 +363,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         when (destination) {
-                            NovaDestination.HOME -> HomeScreen()
+                            NovaDestination.HOME -> HomeScreen(\n                                onOpenAi = { selectedTab = NovaDestination.AI },\n                                onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },\n                                onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN }\n                            )
                             NovaDestination.TRADING -> LearningScreen()
                             NovaDestination.SOCIAL -> SocialScreen()
                             NovaDestination.MARKET -> StoreScreen()
@@ -436,7 +436,7 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
 
 
 @Composable
-private fun HomeScreen() {
+private fun HomeScreen(\n    onOpenAi: () -> Unit,\n    onOpenArtVision: () -> Unit,\n    onOpenFrameGen: () -> Unit\n) {
     val accent = Color(0xFFB77CFF)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -448,6 +448,41 @@ private fun HomeScreen() {
             Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = Color.White)
             Spacer(Modifier.width(14.dp))
             Icon(Icons.Outlined.AccountCircle, contentDescription = "Profile", tint = Color(0xFFD7C5FF), modifier = Modifier.size(30.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(
+                Modifier.weight(1f).clickable(onClick = onOpenAi),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF242345))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AutoAwesome, null, tint = Color(0xFFBFA0FF))
+                    Spacer(Modifier.width(8.dp))
+                    Text("NOVA AI", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Card(
+                Modifier.weight(1f).clickable(onClick = onOpenArtVision),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF292247))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Palette, null, tint = Color(0xFFBFA0FF))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ArtVision", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Card(
+                Modifier.weight(1f).clickable(onClick = onOpenFrameGen),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF18314A))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Movie, null, tint = Color(0xFF82E8FF))
+                    Spacer(Modifier.width(8.dp))
+                    Text("FrameGen", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
         OutlinedTextField(
             value = "", onValueChange = {}, readOnly = true,
