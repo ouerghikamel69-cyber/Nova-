@@ -366,7 +366,9 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                             NovaDestination.HOME -> HomeScreen(
                                 onOpenAi = { selectedTab = NovaDestination.AI },
                                 onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },
-                                onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN }
+                                onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN },
+                                onOpenSocial = { selectedTab = NovaDestination.SOCIAL },
+                                onOpenWallet = { selectedTab = NovaDestination.WALLET }
                             )
                             NovaDestination.TRADING -> LearningScreen()
                             NovaDestination.SOCIAL -> SocialScreen()
@@ -439,7 +441,9 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
 private fun HomeScreen(
     onOpenAi: () -> Unit,
     onOpenArtVision: () -> Unit,
-    onOpenFrameGen: () -> Unit
+    onOpenFrameGen: () -> Unit,
+    onOpenSocial: () -> Unit,
+    onOpenWallet: () -> Unit
 ) {
     val accent = Color(0xFFB77CFF)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -485,6 +489,38 @@ private fun HomeScreen(
                     Icon(Icons.Outlined.Movie, null, tint = Color(0xFF82E8FF))
                     Spacer(Modifier.width(8.dp))
                     Text("FrameGen", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Card(
+                Modifier.weight(1f).clickable(onClick = onOpenSocial),
+                shape = RoundedCornerShape(17.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF222B4C)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x6659DDF5))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Public, null, tint = Color(0xFF7CE8FF))
+                    Spacer(Modifier.width(9.dp))
+                    Column {
+                        Text("NOVA Social", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Community feed", color = Color(0xFFB7C5E7), fontSize = 10.sp)
+                    }
+                }
+            }
+            Card(
+                Modifier.weight(1f).clickable(onClick = onOpenWallet),
+                shape = RoundedCornerShape(17.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF292342)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66B77CFF))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.AccountBalanceWallet, null, tint = Color(0xFFD0A4FF))
+                    Spacer(Modifier.width(9.dp))
+                    Column {
+                        Text("NOVA Wallet", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Demo credits", color = Color(0xFFB7C5E7), fontSize = 10.sp)
+                    }
                 }
             }
         }
@@ -1371,15 +1407,85 @@ private fun StoreScreen() {
 
 @Composable
 private fun WalletScreen() {
-    PageHeading("NOVA Wallet", "Demo wallet only. It is not connected to a bank and cannot hold or transfer real money.")
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF263A68))) {
-        Column(Modifier.padding(20.dp)) {
-            Text("DEMO BALANCE", color = Color(0xFFB8C7E8))
-            Text("1,250 NOVA", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("Simulated credits • No cash value", color = Color(0xFFB8C7E8))
+    var demoBalance by remember { mutableIntStateOf(1250) }
+    val activity = remember { mutableStateListOf("Welcome practice credits  +500", "Learning reward  +750") }
+    PageHeading("NOVA Wallet", "A redesigned practice wallet for learning and app credits.")
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(Color(0xFF65E6FF), Color(0xFF9A72FF), Color(0xFFE18CFF)))
+        )
+    ) {
+        Box(
+            Modifier.fillMaxWidth().background(
+                Brush.linearGradient(listOf(Color(0xFF173B62), Color(0xFF30245D), Color(0xFF48245B)))
+            ).padding(20.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("NOVA BALANCE", color = Color(0xFFBDEAFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Practice wallet", color = Color.White, fontSize = 14.sp)
+                    }
+                    Icon(Icons.Outlined.AccountBalanceWallet, null, tint = Color(0xFF8FEAFF), modifier = Modifier.size(30.dp))
+                }
+                Text("$demoBalance", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold)
+                Text("NOVA demo credits • No cash value", color = Color(0xFFD3D8F4), fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            demoBalance += 100
+                            activity.add(0, "Practice reward  +100")
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A79FF))
+                    ) {
+                        Icon(Icons.Outlined.Add, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Add practice")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            demoBalance = 1250
+                            activity.clear()
+                            activity.addAll(listOf("Welcome practice credits  +500", "Learning reward  +750"))
+                        },
+                        modifier = Modifier.weight(1f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB9C8F5))
+                    ) { Text("Reset demo", color = Color.White) }
+                }
+            }
         }
     }
-    InfoCard("Activity", "Practice credit  +750 NOVA\nWelcome credit  +500 NOVA")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        InfoCard("Safe practice", "Explore wallet screens without connecting a bank or payment card.")
+    }
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xCC17233F))
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Recent activity", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            activity.forEach { entry ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).background(Color(0xFF263B61), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.SwapHoriz, null, tint = Color(0xFF8FE8FF))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(entry, color = Color(0xFFE4E8FA), fontSize = 13.sp)
+                }
+            }
+        }
+    }
+    Text(
+        "This wallet is a simulation only. It does not store money, connect to cards or banks, or make real transfers.",
+        color = Color(0xFFFFD59A),
+        style = MaterialTheme.typography.bodySmall
+    )
 }
 
 @Composable
