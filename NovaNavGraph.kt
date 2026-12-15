@@ -880,15 +880,15 @@ private fun FrameGenScreen() {
             }
             Button(
                 onClick = { },
-                enabled = prompt.isNotBlank(),
+                enabled = false,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Generate video")
+                Text("Video generation unavailable")
             }
             Text(
-                "FrameGen interface is ready. Video generation is not active yet: a compatible video-generation provider, service credentials and secure backend endpoint must be connected before this button can create a video.",
+                "FrameGen is not connected to a video provider yet. The button is disabled so it does not pretend to generate a video. The project owner must connect and verify a supported video API on the secure backend before activation.",
                 color = Color(0xFFFFD99A), style = MaterialTheme.typography.bodySmall
             )
         }
