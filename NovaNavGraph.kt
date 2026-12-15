@@ -1234,9 +1234,15 @@ private suspend fun novaBackendRequest(
         .url(BuildConfig.NOVA_API_BASE_URL.trimEnd('/') + path)
         .header("Accept", "application/json")
     if (authenticated) {
-        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        val user = FirebaseAuth.getInstance().currentUser
             ?: throw IllegalStateException("Please sign in again.")
-        builder.header("Authorization", "Bearer $token")
+        // Prefer the cached token, but force-refresh when it is absent or blank.
+        val token = user.getIdToken(false).await().token?.takeIf { it.isNotBlank() }
+            ?: user.getIdToken(true).await().token?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Firebase could not refresh your sign-in. Please sign out and sign in again.")
+        builder
+            .header("Authorization", "Bearer $token")
+            .header("X-Firebase-ID-Token", token)
     }
     val jsonType = "application/json; charset=utf-8".toMediaType()
     val requestBody = body?.toString()?.toRequestBody(jsonType)
