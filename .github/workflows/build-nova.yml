@@ -144,6 +144,7 @@ jobs:
           TARGET="$PROJECT_DIR/app/src/main/java/com/nova/superapp/ui/navigation/NovaNavGraph.kt"
           mkdir -p "$(dirname "$TARGET")"
           cp NovaNavGraph.kt "$TARGET"
+          cp NovaWebRtcCall.kt "$(dirname "$TARGET")/NovaWebRtcCall.kt"
           grep -q 'signInWithEmailAndPassword' "$TARGET"
           grep -q 'createUserWithEmailAndPassword' "$TARGET"
           echo "Firebase email sign-in and account creation UI applied"
