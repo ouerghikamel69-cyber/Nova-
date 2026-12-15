@@ -186,6 +186,37 @@ jobs:
           grep -n 'play-services-nearby' "$GRADLE"
           grep -n 'BLUETOOTH\|NEARBY_WIFI\|ACCESS_FINE_LOCATION' "$MANIFEST"
 
+      - name: Configure WebRTC Android dependency and call permissions
+        run: |
+          GRADLE="$PROJECT_DIR/app/build.gradle.kts"
+          python3 - "$GRADLE" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          dep = 'implementation("io.getstream:stream-webrtc-android:1.2.3")'
+          if dep not in s:
+              s = s.replace("dependencies {", "dependencies {" + chr(10) + "    " + dep, 1)
+          p.write_text(s)
+          PY
+          MANIFEST="$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          python3 - "$MANIFEST" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.CAMERA" />',
+              '    <uses-feature android:name="android.hardware.camera.any" android:required="false" />',
+              '    <uses-feature android:name="android.hardware.microphone" android:required="false" />'
+          ]
+          for item in permissions:
+              name = item.split('name="')[1].split('"')[0]
+              if name not in s:
+                  s = s.replace('<application', item + chr(10) + '    <application', 1)
+          p.write_text(s)
+          PY
+          grep -n 'stream-webrtc-android' "$GRADLE"
+          grep -n 'CAMERA\|hardware.camera\|hardware.microphone' "$MANIFEST"
+
       - name: Apply conversational NOVA AI client and ViewModel
         run: |
           mkdir -p "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network"
