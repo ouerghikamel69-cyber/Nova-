@@ -55,10 +55,25 @@ function firebaseAdminReady() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!raw) return false;
   try {
-    initializeApp({ credential: cert(JSON.parse(raw)) });
+    const serviceAccount = JSON.parse(raw);
+    // Render environment variables commonly store PEM newlines as literal \\n.
+    if (typeof serviceAccount.private_key === 'string') {
+      serviceAccount.private_key = serviceAccount.private_key.replace(/\\\\n/g, '\\n');
+    }
+    if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccount.private_key) {
+      throw new Error('Service account JSON is missing project_id, client_email or private_key.');
+    }
+    const configuredProject = process.env.FIREBASE_PROJECT_ID;
+    if (configuredProject && configuredProject !== serviceAccount.project_id) {
+      throw new Error('FIREBASE_PROJECT_ID does not match the service account project_id.');
+    }
+    initializeApp({
+      credential: cert(serviceAccount),
+      projectId: serviceAccount.project_id
+    });
     return true;
   } catch (error) {
-    console.error('Firebase Admin configuration is invalid:', error.message);
+    console.error('Firebase Admin configuration is invalid:', String(error?.message || 'unknown').slice(0, 240));
     return false;
   }
 }
@@ -332,6 +347,9 @@ app.post('/api/artvision/generate', authAttemptLimit, requireFirebaseUser, artVi
         code: payload?.error?.code || null,
         type: payload?.error?.type || null
       }));
+      if (openAiResponse.status === 429) {
+        return res.status(429).json({ error: 'ArtVision is temporarily at its image-generation limit. Please wait and try later; the project owner may need to review API usage and quota.' });
+      }
       return res.status(502).json({ error: openAiResponse.status === 401 || openAiResponse.status === 403
         ? 'OpenAI image access is not enabled for this server account.'
         : 'ArtVision could not generate this image right now. Check API access and try again.' });
