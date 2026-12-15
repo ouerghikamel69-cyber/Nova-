@@ -135,7 +135,7 @@ internal class NovaWebRtcCallController(
         peer = factory!!.createPeerConnection(rtcConfig, observer()) ?: error("WebRTC could not create a peer connection.")
         audioSource = factory!!.createAudioSource(MediaConstraints())
         audioTrack = factory!!.createAudioTrack("nova-audio", audioSource)
-        peer!!.addTrack(audioTrack, listOf("nova-stream"))
+        peer!!.addTrack(audioTrack!!, listOf("nova-stream"))
         if (videoEnabled) prepareCamera()
         state(if (config.optBoolean("turnConfigured")) "Connected to call service · TURN ready" else "Connected to call service · STUN fallback")
     }
@@ -153,7 +153,7 @@ internal class NovaWebRtcCallController(
         camera.initialize(textureHelper, context, videoSource!!.capturerObserver)
         camera.startCapture(640, 480, 24)
         videoTrack = factory!!.createVideoTrack("nova-video", videoSource)
-        peer!!.addTrack(videoTrack, listOf("nova-stream"))
+        peer!!.addTrack(videoTrack!!, listOf("nova-stream"))
     }
 
     private fun observer() = object : PeerConnection.Observer {
