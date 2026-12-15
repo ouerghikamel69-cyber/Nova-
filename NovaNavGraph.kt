@@ -363,7 +363,9 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         when (destination) {
-                            NovaDestination.HOME -> HomeScreen(\n                                onOpenAi = { selectedTab = NovaDestination.AI },\n                                onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },\n                                onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN }\n                            )
+                            NovaDestination.HOME -> HomeScreen(
+                                onOpenAi = { selectedTab = NovaDestination.AI },\n                                onOpenArtVision = { selectedTab = NovaDestination.ART_VISION },\n                                onOpenFrameGen = { selectedTab = NovaDestination.FRAME_GEN }
+                            )
                             NovaDestination.TRADING -> LearningScreen()
                             NovaDestination.SOCIAL -> SocialScreen()
                             NovaDestination.MARKET -> StoreScreen()
@@ -432,7 +434,9 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
 
 
 @Composable
-private fun HomeScreen(\n    onOpenAi: () -> Unit,\n    onOpenArtVision: () -> Unit,\n    onOpenFrameGen: () -> Unit\n) {
+private fun HomeScreen(
+    onOpenAi: () -> Unit,\n    onOpenArtVision: () -> Unit,\n    onOpenFrameGen: () -> Unit
+) {
     val accent = Color(0xFFB77CFF)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
