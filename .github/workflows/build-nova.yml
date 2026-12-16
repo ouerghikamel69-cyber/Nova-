@@ -239,7 +239,7 @@ jobs:
               data = base64.b64decode(compact, validate=True)
           except Exception:
               raise SystemExit("Could not decode NOVA_KEYSTORE_BASE64. Copy only the Base64 file contents.")
-          expected_size = 2708
+          expected_size = 2692
           if len(data) != expected_size:
               raise SystemExit(f"Keystore size mismatch: expected {expected_size} bytes, received {len(data)}. Re-copy the complete Base64 file.")
           path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "nova-release.jks"
