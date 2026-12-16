@@ -224,7 +224,7 @@ jobs:
           raw = os.environ.get("NOVA_KEYSTORE_BASE64", "")
           if not raw.strip():
               raise SystemExit("Missing NOVA_KEYSTORE_BASE64 secret")
-          compact = re.sub(r"\\s+", "", raw)
+          compact = re.sub(r"\s+", "", raw)
           compact += "=" * ((4 - len(compact) % 4) % 4)
           try:
               data = base64.b64decode(compact, validate=True)
