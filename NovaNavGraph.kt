@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.ToneGenerator
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1144,6 +1145,20 @@ private fun MuslimScreen() {
     var prayers by remember { mutableStateOf<List<NovaPrayer>>(emptyList()) }
     var adhkarPage by remember { mutableStateOf(0) }
     var search by remember { mutableStateOf("") }
+    var selectedReciter by remember { mutableStateOf("مشاري العفاسي") }
+    var reciterEdition by remember { mutableStateOf("ar.alafasy") }
+    var reciterMenu by remember { mutableStateOf(false) }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var audioLoading by remember { mutableStateOf(false) }
+    var audioPlaying by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { mediaPlayer?.stop() }
+            runCatching { mediaPlayer?.release() }
+            mediaPlayer = null
+        }
+    }
 
     LaunchedEffect(Unit) {
         loading = true
@@ -1241,29 +1256,96 @@ private fun MuslimScreen() {
                     }
                 }
                 if (loading) CircularProgressIndicator(color = gold)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (active!!.number != 1 && active!!.number != 9) {
-                        item {
-                            Text("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                color = ink, fontSize = 25.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                                textAlign = TextAlign.Center)
-                        }
-                    }
-                    items(verses) { verse ->
-                        val parts = verse.split(" ۞")
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End) {
-                            Text(parts.firstOrNull().orEmpty(), Modifier.weight(1f), color = ink, fontSize = 25.sp,
-                                lineHeight = 48.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                                textAlign = TextAlign.End)
-                            Spacer(Modifier.width(6.dp))
-                            Box(Modifier.size(30.dp).background(Color(0xFFF1E9D9), RoundedCornerShape(50)),
-                                contentAlignment = Alignment.Center) {
-                                Text(parts.getOrNull(1).orEmpty(), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box {
+                        OutlinedButton(onClick = { reciterMenu = true }) { Text(selectedReciter, color = ink) }
+                        DropdownMenu(expanded = reciterMenu, onDismissRequest = { reciterMenu = false }) {
+                            listOf(
+                                "مشاري العفاسي" to "ar.alafasy",
+                                "عبد الباسط عبد الصمد (مرتل)" to "ar.abdulbasitmurattal",
+                                "محمود خليل الحصري" to "ar.husary",
+                                "محمد صديق المنشاوي" to "ar.minshawi"
+                            ).forEach { option ->
+                                DropdownMenuItem(text = { Text(option.first) }, onClick = {
+                                    selectedReciter = option.first
+                                    reciterEdition = option.second
+                                    reciterMenu = false
+                                    audioPlaying = false
+                                    audioLoading = false
+                                    runCatching { mediaPlayer?.stop() }
+                                    runCatching { mediaPlayer?.release() }
+                                    mediaPlayer = null
+                                })
                             }
                         }
-                        HorizontalDivider(color = Color(0xFFECE8DF), thickness = 0.5.dp)
+                    }
+                    Button(enabled = !audioLoading, onClick = {
+                        val surah = active
+                        if (surah != null) {
+                            if (audioPlaying) {
+                                runCatching { mediaPlayer?.pause() }
+                                audioPlaying = false
+                            } else {
+                                audioLoading = true
+                                audioPlaying = false
+                                runCatching { mediaPlayer?.release() }
+                                mediaPlayer = null
+                                runCatching {
+                                    val player = MediaPlayer()
+                                    mediaPlayer = player
+                                    player.setOnPreparedListener { prepared ->
+                                        audioLoading = false
+                                        audioPlaying = true
+                                        prepared.start()
+                                    }
+                                    player.setOnCompletionListener {
+                                        audioPlaying = false
+                                        audioLoading = false
+                                    }
+                                    player.setOnErrorListener { _, _, _ ->
+                                        audioLoading = false
+                                        audioPlaying = false
+                                        error = "تعذر تشغيل التلاوة؛ تحقق من الإنترنت وحاول مجدداً."
+                                        true
+                                    }
+                                    player.setDataSource("https://cdn.islamic.network/quran/audio-surah/128/" + reciterEdition + "/" + surah.number + ".mp3")
+                                    player.prepareAsync()
+                                }.onFailure {
+                                    audioLoading = false
+                                    audioPlaying = false
+                                    error = "تعذر بدء التلاوة؛ تحقق من الإنترنت."
+                                }
+                            }
+                        }
+                    }) {
+                        Text(when { audioLoading -> "جارٍ التحميل…"; audioPlaying -> "إيقاف مؤقت"; else -> "استماع للسورة" })
+                    }
+                    IconButton(onClick = {
+                        runCatching { mediaPlayer?.stop() }
+                        runCatching { mediaPlayer?.release() }
+                        mediaPlayer = null
+                        audioPlaying = false
+                        audioLoading = false
+                    }) { Icon(Icons.Outlined.Stop, contentDescription = "إيقاف التلاوة", tint = ink) }
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)).padding(14.dp)) {
+                    item {
+                        if (active!!.number != 1 && active!!.number != 9) {
+                            Text("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                color = ink, fontSize = 26.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                textAlign = TextAlign.Center)
+                        }
+                        Text(
+                            verses.joinToString("     ") { it },
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            color = ink,
+                            fontSize = 26.sp,
+                            lineHeight = 54.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            textAlign = TextAlign.Justify,
+                            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+                        )
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
