@@ -43,7 +43,7 @@ jobs:
 
       - name: Locate Android project
         run: |
-          GRADLE_FILE=$(find project \\( -name settings.gradle -o -name settings.gradle.kts \\) | head -1)
+          GRADLE_FILE=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
           if [ -z "$GRADLE_FILE" ]; then
             echo "Android Gradle project not found"
             exit 1
