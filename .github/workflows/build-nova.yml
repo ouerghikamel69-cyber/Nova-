@@ -59,15 +59,15 @@ jobs:
           s = p.read_text()
           start = s.find('pluginManagement {')
           if start < 0:
-              s = 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\\n' + s
+              s = 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\n' + s
           else:
               pos = s.find('repositories {', start)
               if pos < 0:
                   pos = start + len('pluginManagement {')
-                  s = s[:pos] + '\\n    repositories { google(); mavenCentral(); gradlePluginPortal() }' + s[pos:]
+                  s = s[:pos] + '\n    repositories { google(); mavenCentral(); gradlePluginPortal() }' + s[pos:]
               else:
                   pos += len('repositories {')
-                  s = s[:pos] + '\\n        google()\\n        mavenCentral()\\n        gradlePluginPortal()' + s[pos:]
+                  s = s[:pos] + '\n        google()\n        mavenCentral()\n        gradlePluginPortal()' + s[pos:]
           p.write_text(s)
           PY
 
@@ -107,7 +107,7 @@ jobs:
         run: |
           GRADLE="$PROJECT_DIR/app/build.gradle.kts"
           if ! grep -q 'hilt-navigation-compose' "$GRADLE"; then
-            sed -i '0,/^dependencies {/s/^dependencies {$/dependencies {\\n    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")/' "$GRADLE"
+            sed -i '0,/^dependencies {/s/^dependencies {$/dependencies {\n    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")/' "$GRADLE"
           fi
           test "$(grep -c 'hilt-navigation-compose' "$GRADLE")" -eq 1
 
