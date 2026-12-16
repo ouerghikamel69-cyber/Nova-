@@ -1128,6 +1128,30 @@ private suspend fun novaMuslimJson(url:String):JSONObject = withContext(Dispatch
     }
 }
 
+private suspend fun novaMp3QuranSurahUrl(reciterName: String, surahNumber: Int): String {
+    val response = novaMuslimJson("https://mp3quran.net/api/v3/reciters?language=ar")
+    val reciters = response.optJSONArray("reciters") ?: throw IllegalStateException("تعذر تحميل قائمة القراء")
+    var server = ""
+    for (i in 0 until reciters.length()) {
+        val reciter = reciters.getJSONObject(i)
+        if (reciter.optString("name").contains(reciterName, ignoreCase = true)) {
+            val moshaf = reciter.optJSONArray("moshaf") ?: continue
+            for (j in 0 until moshaf.length()) {
+                val edition = moshaf.getJSONObject(j)
+                val available = edition.optString("surah_list")
+                    .split(",").mapNotNull { it.trim().toIntOrNull() }
+                if (surahNumber in available) {
+                    server = edition.optString("server")
+                    break
+                }
+            }
+        }
+        if (server.isNotBlank()) break
+    }
+    if (server.isBlank()) throw IllegalStateException("لا تتوفر هذه السورة لهذا القارئ حالياً")
+    return server.trimEnd('/') + "/" + surahNumber.toString().padStart(3, '0') + ".mp3"
+}
+
 @Composable
 private fun MuslimScreen() {
     val scope = rememberCoroutineScope()
@@ -1265,7 +1289,10 @@ private fun MuslimScreen() {
                                 "مشاري العفاسي" to "ar.alafasy",
                                 "عبد الباسط عبد الصمد (مرتل)" to "ar.abdulbasitmurattal",
                                 "محمود خليل الحصري" to "ar.husary",
-                                "محمد صديق المنشاوي" to "ar.minshawi"
+                                "محمد صديق المنشاوي" to "ar.minshawi",
+                                "محمد اللحيدان" to "mp3quran",
+                                "ياسر الدوسري" to "mp3quran",
+                                "أحمد نعينع" to "mp3quran"
                             ).forEach { option ->
                                 DropdownMenuItem(text = { Text(option.first) }, onClick = {
                                     selectedReciter = option.first
@@ -1291,30 +1318,37 @@ private fun MuslimScreen() {
                                 audioPlaying = false
                                 runCatching { mediaPlayer?.release() }
                                 mediaPlayer = null
-                                runCatching {
-                                    val player = MediaPlayer()
-                                    mediaPlayer = player
-                                    player.setOnPreparedListener { prepared ->
+                                scope.launch {
+                                    runCatching {
+                                        val audioUrl = if (reciterEdition == "mp3quran") {
+                                            novaMp3QuranSurahUrl(selectedReciter, surah.number)
+                                        } else {
+                                            "https://cdn.islamic.network/quran/audio-surah/128/" + reciterEdition + "/" + surah.number + ".mp3"
+                                        }
+                                        val player = MediaPlayer()
+                                        mediaPlayer = player
+                                        player.setOnPreparedListener { prepared ->
+                                            audioLoading = false
+                                            audioPlaying = true
+                                            prepared.start()
+                                        }
+                                        player.setOnCompletionListener {
+                                            audioPlaying = false
+                                            audioLoading = false
+                                        }
+                                        player.setOnErrorListener { _, _, _ ->
+                                            audioLoading = false
+                                            audioPlaying = false
+                                            error = "تعذر تشغيل التلاوة؛ تحقق من الإنترنت وحاول مجدداً."
+                                            true
+                                        }
+                                        player.setDataSource(audioUrl)
+                                        player.prepareAsync()
+                                    }.onFailure {
                                         audioLoading = false
-                                        audioPlaying = true
-                                        prepared.start()
-                                    }
-                                    player.setOnCompletionListener {
                                         audioPlaying = false
-                                        audioLoading = false
+                                        error = it.message ?: "تعذر بدء التلاوة؛ تحقق من الإنترنت."
                                     }
-                                    player.setOnErrorListener { _, _, _ ->
-                                        audioLoading = false
-                                        audioPlaying = false
-                                        error = "تعذر تشغيل التلاوة؛ تحقق من الإنترنت وحاول مجدداً."
-                                        true
-                                    }
-                                    player.setDataSource("https://cdn.islamic.network/quran/audio-surah/128/" + reciterEdition + "/" + surah.number + ".mp3")
-                                    player.prepareAsync()
-                                }.onFailure {
-                                    audioLoading = false
-                                    audioPlaying = false
-                                    error = "تعذر بدء التلاوة؛ تحقق من الإنترنت."
                                 }
                             }
                         }
