@@ -81,6 +81,7 @@ enum class NovaDestination(val route: String, val label: String, val icon: Image
     PROFILE("profile", "Profile", Icons.Outlined.PersonOutline),
     WALLET("wallet", "Wallet", Icons.Outlined.AccountBalanceWallet),
     SHARE("share", "NOVA Share", Icons.Outlined.Share),
+    MUSLIM("muslim", "NOVA Muslim", Icons.Outlined.AutoAwesome),
 }
 
 @Composable
@@ -294,13 +295,15 @@ private fun LoginScreen(auth: FirebaseAuth) {
 @Composable
 private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
     var selectedTab by remember { mutableStateOf(NovaDestination.HOME) }
-    val primaryDestinations = if (selectedTab == NovaDestination.SOCIAL || selectedTab == NovaDestination.WALLET) {
+    val baseDestinations = if (selectedTab == NovaDestination.SOCIAL || selectedTab == NovaDestination.WALLET) {
         listOf(NovaDestination.HOME, NovaDestination.TRADING, NovaDestination.SOCIAL, NovaDestination.WALLET, NovaDestination.PROFILE)
     } else {
         listOf(NovaDestination.HOME, NovaDestination.TRADING, NovaDestination.AI, NovaDestination.NEWS, NovaDestination.PROFILE)
     }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova_preferences", Context.MODE_PRIVATE) }
+    var muslimEnabled by remember { mutableStateOf(prefs.getBoolean("nova_muslim_enabled", false)) }
+    val primaryDestinations = if (muslimEnabled) baseDestinations + NovaDestination.MUSLIM else baseDestinations
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_SYSTEM, 24) }
     DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
     var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", false)) }
@@ -374,6 +377,7 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                 when (destination) {
                     NovaDestination.AI -> AiScreen()
                     NovaDestination.CHAT -> ChatScreen()
+                    NovaDestination.MUSLIM -> MuslimScreen()
                     else -> Column(
                         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -407,6 +411,12 @@ private fun MainNovaWorkspace(auth: FirebaseAuth, user: FirebaseUser) {
                                 onLanguageChange = {
                                     appLanguage.value = it
                                     prefs.edit().putString("language", it).apply()
+                                },
+                                muslimEnabled = muslimEnabled,
+                                onMuslimEnabledChange = {
+                                    muslimEnabled = it
+                                    prefs.edit().putBoolean("nova_muslim_enabled", it).apply()
+                                    if (!it && selectedTab == NovaDestination.MUSLIM) selectedTab = NovaDestination.HOME
                                 }
                             )
                             else -> HomeScreen(
@@ -439,6 +449,7 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.PROFILE -> "الملف الشخصي"
             NovaDestination.WALLET -> "المحفظة"
             NovaDestination.SHARE -> "NOVA Share"
+            NovaDestination.MUSLIM -> "NOVA Muslim"
         }
         "Français" -> when (destination) {
             NovaDestination.HOME -> "Accueil"
@@ -452,6 +463,7 @@ private fun localizedDestinationLabel(destination: NovaDestination, language: St
             NovaDestination.PROFILE -> "Profil"
             NovaDestination.WALLET -> "Portefeuille"
             NovaDestination.SHARE -> "NOVA Share"
+            NovaDestination.MUSLIM -> "NOVA Muslim"
         }
         else -> destination.label
     }
@@ -899,7 +911,9 @@ private fun ToolsScreen(
     language: String,
     selectedTheme: String,
     onThemeChange: (String) -> Unit,
-    onLanguageChange: (String) -> Unit
+    onLanguageChange: (String) -> Unit,
+    muslimEnabled: Boolean,
+    onMuslimEnabledChange: (Boolean) -> Unit
 ) {
     val isArabic = language == "العربية"
     val isFrench = language == "Français"
@@ -979,6 +993,14 @@ private fun ToolsScreen(
         }
     }
     Spacer(Modifier.height(14.dp))
+    HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("NOVA Muslim", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (isArabic) "المصحف والأذكار ومواقيت الصلاة — مجاناً" else "Quran, daily adhkar and prayer times — always free", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8C7E8))
+        }
+        Switch(checked = muslimEnabled, onCheckedChange = onMuslimEnabledChange)
+    }
     InfoCard("NOVA", "Glass-inspired interface • Soft navigation sounds • Animated intro")
     InfoCard("About NOVA", "Developed by WERGHI DEVOLOPPER.")
 }
@@ -1089,6 +1111,132 @@ private suspend fun novaBackendRequest(
             }
             json
         }
+    }
+}
+
+
+
+private data class NovaQuranSurah(val number:Int,val name:String,val count:Int)
+private data class NovaPrayer(val name:String,val time:String)
+private val novaMuslimClient by lazy { OkHttpClient() }
+private suspend fun novaMuslimJson(url:String):JSONObject = withContext(Dispatchers.IO) {
+    novaMuslimClient.newCall(Request.Builder().url(url).build()).execute().use { r ->
+        val body=r.body?.string().orEmpty()
+        if(!r.isSuccessful) throw IllegalStateException("تعذر الاتصال بالخدمة")
+        JSONObject(body)
+    }
+}
+
+@Composable
+private fun MuslimScreen() {
+    val scope=rememberCoroutineScope()
+    var page by remember { mutableStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val surahs=remember { mutableStateListOf<NovaQuranSurah>() }
+    var active by remember { mutableStateOf<NovaQuranSurah?>(null) }
+    var verses by remember { mutableStateOf<List<String>>(emptyList()) }
+    var city by remember { mutableStateOf("Tunis") }
+    var prayers by remember { mutableStateOf<List<NovaPrayer>>(emptyList()) }
+    var adhkarPage by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        loading=true
+        runCatching {
+            val a=novaMuslimJson("https://api.alquran.cloud/v1/surah").getJSONArray("data")
+            (0 until a.length()).map { i -> val o=a.getJSONObject(i); NovaQuranSurah(o.getInt("number"),o.optString("name"),o.optInt("numberOfAyahs")) }
+        }.onSuccess { surahs.addAll(it) }.onFailure { error="تعذر تحميل فهرس القرآن؛ تحقق من الإنترنت." }
+        loading=false
+    }
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        PageHeading("NOVA Muslim","المصحف الشريف • الأذكار • مواقيت الصلاة")
+        Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            FilterChip(selected=page==0,onClick={page=0;active=null},label={Text("المصحف")})
+            FilterChip(selected=page==1,onClick={page=1},label={Text("الأذكار")})
+            FilterChip(selected=page==2,onClick={page=2},label={Text("الصلاة")})
+        }
+        when(page) {
+            0 -> if(active==null) {
+                Text("السور من الفاتحة إلى الناس",color=Color.White)
+                if(loading) CircularProgressIndicator()
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    items(surahs,key={it.number}) { surah ->
+                        Card(Modifier.fillMaxWidth().clickable {
+                            active=surah
+                            scope.launch {
+                                loading=true
+                                runCatching {
+                                    val a=novaMuslimJson("https://api.alquran.cloud/v1/surah/"+surah.number).getJSONObject("data").getJSONArray("ayahs")
+                                    (0 until a.length()).map { i -> val v=a.getJSONObject(i); v.optString("text")+" ۞"+v.optInt("numberInSurah") }
+                                }.onSuccess { verses=it }.onFailure { error="تعذر تحميل السورة." }
+                                loading=false
+                            }
+                        },colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(surah.number.toString(),color=Color(0xFF8DEBFF))
+                                Spacer(Modifier.width(12.dp))
+                                Text(surah.name+" • "+surah.count+" آية",modifier=Modifier.weight(1f),textAlign=TextAlign.End,fontSize=18.sp)
+                            }
+                        }
+                    }
+                }
+            } else {
+                TextButton(onClick={active=null;verses=emptyList()}) { Text("رجوع إلى السور") }
+                Text(active!!.name,color=Color.White,style=MaterialTheme.typography.titleLarge)
+                if(loading) CircularProgressIndicator()
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max=520.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    items(verses) { v -> Card(colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
+                        Text(v,Modifier.fillMaxWidth().padding(14.dp),fontSize=22.sp,lineHeight=40.sp,textAlign=TextAlign.End)
+                    } }
+                }
+            }
+            1 -> {
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    FilterChip(selected=adhkarPage==0,onClick={adhkarPage=0},label={Text("الصباح")})
+                    FilterChip(selected=adhkarPage==1,onClick={adhkarPage=1},label={Text("المساء")})
+                    FilterChip(selected=adhkarPage==2,onClick={adhkarPage=2},label={Text("النوم")})
+                }
+                val entries=when(adhkarPage) {
+                    1 -> listOf("أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له." to 1,"سبحان الله وبحمده" to 100,"أستغفر الله وأتوب إليه" to 100,"الإخلاص والفلق والناس" to 3)
+                    2 -> listOf("باسمك اللهم أموت وأحيا" to 1,"سبحان الله" to 33,"الحمد لله" to 33,"الله أكبر" to 34,"آية الكرسي" to 1)
+                    else -> listOf("أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له." to 1,"سبحان الله وبحمده" to 100,"أستغفر الله وأتوب إليه" to 100,"الإخلاص والفلق والناس" to 3)
+                }
+                entries.forEachIndexed { i,e ->
+                    var count by remember(adhkarPage,i) { mutableIntStateOf(0) }
+                    Card(colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(e.first,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.End,fontSize=18.sp,lineHeight=30.sp)
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("العدد "+e.second+" • تم "+count,modifier=Modifier.weight(1f),color=Color(0xFF8DEBFF))
+                                Button(onClick={count++}) { Text("تسبيح") }
+                                TextButton(onClick={count=0}) { Text("إعادة") }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                Text("مواقيت الصلاة • تونس",color=Color.White)
+                OutlinedTextField(value=city,onValueChange={city=it},label={Text("المدينة")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                Button(onClick={
+                    scope.launch {
+                        loading=true;error=""
+                        runCatching {
+                            val u="https://api.aladhan.com/v1/timingsByCity?city="+Uri.encode(city.trim())+"&country=Tunisia&method=3"
+                            val t=novaMuslimJson(u).getJSONObject("data").getJSONObject("timings")
+                            listOf(NovaPrayer("الفجر",t.optString("Fajr")),NovaPrayer("الظهر",t.optString("Dhuhr")),NovaPrayer("العصر",t.optString("Asr")),NovaPrayer("المغرب",t.optString("Maghrib")),NovaPrayer("العشاء",t.optString("Isha")))
+                        }.onSuccess { prayers=it }.onFailure { error="تعذر جلب المواقيت؛ تحقق من اسم المدينة." }
+                        loading=false
+                    }
+                },modifier=Modifier.fillMaxWidth()) { Text("تحديث المواقيت") }
+                if(loading) CircularProgressIndicator()
+                prayers.forEach { p -> Card(colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp)) { Text(p.name,modifier=Modifier.weight(1f));Text(p.time,color=Color(0xFF8DEBFF),fontWeight=FontWeight.Bold) }
+                } }
+                Text("قد تختلف المواقيت دقائق قليلة حسب طريقة الحساب وتقويم المسجد المحلي.",color=Color(0xFFB8C7E8),style=MaterialTheme.typography.bodySmall)
+            }
+        }
+        if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+        Text("NOVA Muslim مجاني بالكامل. يحتاج الإنترنت لتحميل القرآن والمواقيت.",color=Color(0xFFB8C7E8),style=MaterialTheme.typography.bodySmall)
     }
 }
 
