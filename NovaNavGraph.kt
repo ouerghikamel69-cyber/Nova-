@@ -1129,26 +1129,40 @@ private suspend fun novaMuslimJson(url:String):JSONObject = withContext(Dispatch
 }
 
 private suspend fun novaMp3QuranSurahUrl(reciterName: String, surahNumber: Int): String {
-    val response = novaMuslimJson("https://mp3quran.net/api/v3/reciters?language=ar")
-    val reciters = response.optJSONArray("reciters") ?: throw IllegalStateException("تعذر تحميل قائمة القراء")
+    // Ask the catalogue for this surah first; this keeps the returned list small
+    // and avoids selecting a recitation that does not contain the requested surah.
+    val response = novaMuslimJson("https://www.mp3quran.net/api/v3/reciters?language=ar&sura=$surahNumber")
+    val reciters = response.optJSONArray("reciters")
+        ?: throw IllegalStateException("خدمة القراء لا تُرجع قائمة صالحة")
+
+    fun normalized(value: String): String = value
+        .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+        .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+        .replace('ى', 'ي').replace('ة', 'ه').trim()
+
+    val wanted = normalized(reciterName)
     var server = ""
     for (i in 0 until reciters.length()) {
-        val reciter = reciters.getJSONObject(i)
-        if (reciter.optString("name").contains(reciterName, ignoreCase = true)) {
+        val reciter = reciters.optJSONObject(i) ?: continue
+        val actualName = normalized(reciter.optString("name"))
+        if (actualName.contains(wanted) || wanted.contains(actualName)) {
             val moshaf = reciter.optJSONArray("moshaf") ?: continue
             for (j in 0 until moshaf.length()) {
-                val edition = moshaf.getJSONObject(j)
+                val edition = moshaf.optJSONObject(j) ?: continue
                 val available = edition.optString("surah_list")
                     .split(",").mapNotNull { it.trim().toIntOrNull() }
-                if (surahNumber in available) {
-                    server = edition.optString("server")
+                val candidate = edition.optString("server").trim()
+                if (surahNumber in available && candidate.startsWith("https://")) {
+                    server = candidate
                     break
                 }
             }
         }
         if (server.isNotBlank()) break
     }
-    if (server.isBlank()) throw IllegalStateException("لا تتوفر هذه السورة لهذا القارئ حالياً")
+    if (server.isBlank()) {
+        throw IllegalStateException("لا توجد نسخة لهذه السورة باسم $reciterName في مكتبة الصوت حالياً")
+    }
     return server.trimEnd('/') + "/" + surahNumber.toString().padStart(3, '0') + ".mp3"
 }
 
@@ -1342,6 +1356,12 @@ private fun MuslimScreen() {
                                             error = "تعذر تشغيل التلاوة؛ تحقق من الإنترنت وحاول مجدداً."
                                             true
                                         }
+                                        player.setAudioAttributes(
+                                            android.media.AudioAttributes.Builder()
+                                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                                                .build()
+                                        )
                                         player.setDataSource(audioUrl)
                                         player.prepareAsync()
                                     }.onFailure {
