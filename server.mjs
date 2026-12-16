@@ -50,64 +50,6 @@ const userAiLimit = rateLimit({
   message: 'NOVA AI usage limit reached. Please wait a minute and try again.'
 });
 
-// Server-enforced NOVA plan and daily usage. Plus is granted only through
-// Firebase Admin custom claims after a trusted payment-verification flow;
-// never accept a plan name or balance from the Android client.
-function novaPlanFor(user) {
-  const expiresAt = Number(user?.novaPlanExpiresAt || 0);
-  const plusActive = user?.novaPlan === 'plus' && (!expiresAt || expiresAt > Math.floor(Date.now() / 1000));
-  return plusActive ? 'plus' : 'free';
-}
-const NOVA_DAILY_LIMITS = {
-  free: { ai: 40, artvision: 2, framegen: 0 },
-  plus: { ai: 300, artvision: 20, framegen: 5 }
-};
-function utcDayKey() {
-  return new Date().toISOString().slice(0, 10);
-}
-async function readNovaEntitlements(user) {
-  const plan = novaPlanFor(user);
-  const day = utcDayKey();
-  const ref = getFirestore().collection('nova_usage').doc(user.uid + '_' + day);
-  const snap = await ref.get();
-  const usage = snap.exists ? snap.data() : {};
-  return {
-    plan, day, limits: NOVA_DAILY_LIMITS[plan],
-    usage: { ai: Number(usage.ai || 0), artvision: Number(usage.artvision || 0), framegen: Number(usage.framegen || 0) },
-    sparks: 0
-  };
-}
-function requireNovaQuota(feature) {
-  return async (req, res, next) => {
-    try {
-      const plan = novaPlanFor(req.firebaseUser);
-      const limit = NOVA_DAILY_LIMITS[plan][feature] || 0;
-      const day = utcDayKey();
-      const ref = getFirestore().collection('nova_usage').doc(req.firebaseUser.uid + '_' + day);
-      const result = await getFirestore().runTransaction(async tx => {
-        const snap = await tx.get(ref);
-        const data = snap.exists ? snap.data() : {};
-        const used = Number(data[feature] || 0);
-        if (used >= limit) return { allowed: false, used, limit };
-        tx.set(ref, { day, [feature]: used + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-        return { allowed: true, used: used + 1, limit };
-      });
-      if (!result.allowed) {
-        return res.status(429).json({
-          error: feature === 'ai' ? 'Your daily NOVA AI limit has been reached.' :
-            feature === 'artvision' ? 'Your daily ArtVision limit has been reached.' :
-            'FrameGen is not enabled for this account yet.',
-          code: 'NOVA_DAILY_LIMIT', feature, plan, used: result.used, limit: result.limit
-        });
-      }
-      req.novaQuota = { feature, ...result, plan, day };
-      return next();
-    } catch (error) {
-      console.error('NOVA quota check failed:', JSON.stringify({ code: error?.code || null, message: String(error?.message || 'unknown').slice(0, 180) }));
-      return res.status(503).json({ error: 'NOVA usage service is temporarily unavailable.' });
-    }
-  };
-}
 
 function firebaseAdminReady() {
   if (getApps().length) return true;
@@ -902,65 +844,6 @@ app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, req
   } catch (error) {
     console.error('AI request failed:', JSON.stringify({ name: error?.name || 'Error', status: error?.status || error?.error?.code || null, message: String(error?.message || 'unknown').slice(0, 400) }));
     return res.status(502).json({ error: 'NOVA AI is temporarily unavailable. Please try again.' });
-  }
-});
-
-
-const artVisionLimit = rateLimit({
-  windowMs: 60_000, max: 3, keyFor: req => 'artvision:' + req.firebaseUser.uid,
-  message: 'ArtVision limit reached. Please wait a minute before generating another image.'
-});
-
-app.post('/api/artvision/generate', authAttemptLimit, requireFirebaseUser, artVisionLimit, requireNovaQuota('artvision'), async (req, res) => {
-  const prompt = cleanText(req.body?.prompt, 1800);
-  const style = cleanText(req.body?.style, 32);
-  const allowedStyles = new Set(['Cinematic', 'Anime', 'Realistic']);
-  if (!prompt || prompt.length < 3) return res.status(400).json({ error: 'Describe the image first (3–1800 characters).' });
-  if (typeof req.body?.prompt !== 'string' || req.body.prompt.trim().length > 1800) {
-    return res.status(400).json({ error: 'Image prompts must be 3–1800 characters.' });
-  }
-  if (!allowedStyles.has(style)) return res.status(400).json({ error: 'Choose a supported visual style.' });
-  if (!process.env.OPENAI_API_KEY) return res.status(503).json({ error: 'ArtVision needs an OpenAI API key configured by the account owner.' });
-
-  try {
-    const openAiResponse = await fetch('https://api.openai.com/v1/images/generations', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + process.env.OPENAI_API_KEY,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'gpt-image-2.5-sunburst',
-        prompt: 'Create one original image. Visual style: ' + style + '. User description: ' + prompt,
-        size: '1024x1024'
-      }),
-      signal: AbortSignal.timeout(120000)
-    });
-    const payload = await openAiResponse.json().catch(() => ({}));
-    if (!openAiResponse.ok) {
-      console.error('ArtVision OpenAI request failed:', JSON.stringify({
-        status: openAiResponse.status,
-        code: payload?.error?.code || null,
-        type: payload?.error?.type || null
-      }));
-      if (openAiResponse.status === 429) {
-        return res.status(429).json({ error: 'ArtVision is temporarily at its image-generation limit. Please wait and try later; the project owner may need to review API usage and quota.' });
-      }
-      return res.status(502).json({ error: openAiResponse.status === 401 || openAiResponse.status === 403
-        ? 'OpenAI image access is not enabled for this server account.'
-        : 'ArtVision could not generate this image right now. Check API access and try again.' });
-    }
-    const imageBase64 = payload?.data?.[0]?.b64_json;
-    if (typeof imageBase64 !== 'string' || !imageBase64.length) {
-      return res.status(502).json({ error: 'OpenAI did not return an image. Please try a different description.' });
-    }
-    return res.status(200).json({ imageBase64, mimeType: 'image/png', model: 'gpt-image-2.5-sunburst' });
-  } catch (error) {
-    console.error('ArtVision generation failed:', JSON.stringify({
-      name: error?.name || 'Error',
-      message: String(error?.message || 'unknown').slice(0, 200)
-    }));
-    return res.status(502).json({ error: 'ArtVision could not reach the image service. Please try again later.' });
   }
 });
 
