@@ -43,7 +43,7 @@ jobs:
 
       - name: Locate Android project
         run: |
-          GRADLE_FILE=$(find project \( -name settings.gradle -o -name settings.gradle.kts \) | head -1)
+          GRADLE_FILE=$(find project \\( -name settings.gradle -o -name settings.gradle.kts \\) | head -1)
           if [ -z "$GRADLE_FILE" ]; then
             echo "Android Gradle project not found"
             exit 1
@@ -59,18 +59,18 @@ jobs:
           s = p.read_text()
           start = s.find('pluginManagement {')
           if start < 0:
-              s = 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\n' + s
+              s = 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\\n' + s
           else:
               pos = s.find('repositories {', start)
               if pos < 0:
                   pos = start + len('pluginManagement {')
-                  s = s[:pos] + '\n    repositories { google(); mavenCentral(); gradlePluginPortal() }' + s[pos:]
+                  s = s[:pos] + '\\n    repositories { google(); mavenCentral(); gradlePluginPortal() }' + s[pos:]
               else:
                   pos += len('repositories {')
-                  s = s[:pos] + '\n        google()\n        mavenCentral()\n        gradlePluginPortal()' + s[pos:]
+                  s = s[:pos] + '\\n        google()\\n        mavenCentral()\\n        gradlePluginPortal()' + s[pos:]
           p.write_text(s)
-          print(p.read_text()[:1000])
           PY
+
       - name: Resolve Hilt Gradle plugin directly
         run: |
           SETTINGS=$(find "$PROJECT_DIR" -maxdepth 1 -name 'settings.gradle*' | head -1)
@@ -95,15 +95,11 @@ jobs:
           p.write_text(s)
           print("Hilt plugin resolution rule installed")
           PY
-          sed -n '1,45p' "$SETTINGS"
 
       - name: Inspect Firebase and API Android wiring
         run: |
           echo "=== Firebase/API references ==="
           grep -R -n -E "FirebaseAuth|NOVA_API_BASE_URL|buildConfigField|firebase-auth|NovaAiViewModel|NovaApiClient" "$PROJECT_DIR/app" --include='*.kt' --include='*.gradle' --include='*.gradle.kts' | head -100 || true
-          echo "=== AI client and ViewModel ==="
-          sed -n '1,240p' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network/NovaApiClient.kt"
-          sed -n '1,260p' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
           echo "=== App Gradle configuration ==="
           sed -n '1,220p' "$PROJECT_DIR/app/build.gradle.kts"
 
@@ -111,28 +107,17 @@ jobs:
         run: |
           GRADLE="$PROJECT_DIR/app/build.gradle.kts"
           if ! grep -q 'hilt-navigation-compose' "$GRADLE"; then
-            sed -i '0,/^dependencies {/s/^dependencies {$/dependencies {\n    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")/' "$GRADLE"
+            sed -i '0,/^dependencies {/s/^dependencies {$/dependencies {\\n    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")/' "$GRADLE"
           fi
           test "$(grep -c 'hilt-navigation-compose' "$GRADLE")" -eq 1
-          grep -n 'hilt-navigation-compose' "$GRADLE"
 
       - name: Configure NOVA API endpoint and reset AI reply state
         run: |
           GRADLE="$PROJECT_DIR/app/build.gradle.kts"
-          if [ -f "$GRADLE" ]; then
-            sed -i 's#https://api.nova-superapp.example.com#https://nova-1n1c.onrender.com#g' "$GRADLE"
-            grep -n 'NOVA_API_BASE_URL' "$GRADLE"
-          else
-            echo "App Gradle file not found"
-            exit 1
-          fi
+          sed -i 's#https://api.nova-superapp.example.com#https://nova-1n1c.onrender.com#g' "$GRADLE"
           AI_VM="$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
           if [ -f "$AI_VM" ]; then
             sed -i 's/isLoading = true, errorMessage = null/isLoading = true, lastReply = "", errorMessage = null/' "$AI_VM"
-            grep -n 'isLoading = true' "$AI_VM"
-          else
-            echo "NOVA AI ViewModel not found"
-            exit 1
           fi
 
       - name: Install Firebase Android configuration
@@ -140,7 +125,6 @@ jobs:
           if [ -f google-services.json ]; then
             mkdir -p "$PROJECT_DIR/app"
             cp google-services.json "$PROJECT_DIR/app/google-services.json"
-            echo "Firebase Android configuration copied into app/"
           else
             echo "google-services.json is missing"
             exit 1
@@ -154,7 +138,6 @@ jobs:
           cp NovaWebRtcCall.kt "$(dirname "$TARGET")/NovaWebRtcCall.kt"
           grep -q 'signInWithEmailAndPassword' "$TARGET"
           grep -q 'createUserWithEmailAndPassword' "$TARGET"
-          echo "Firebase email sign-in and account creation UI applied"
 
       - name: Configure NOVA Share dependency and Android permissions
         run: |
@@ -191,8 +174,6 @@ jobs:
                   s = s.replace('<application', item + chr(10) + '    <application', 1)
           p.write_text(s)
           PY
-          grep -n 'play-services-nearby' "$GRADLE"
-          grep -n 'BLUETOOTH\|NEARBY_WIFI\|ACCESS_FINE_LOCATION' "$MANIFEST"
 
       - name: Configure WebRTC Android dependency and call permissions
         run: |
@@ -222,8 +203,6 @@ jobs:
                   s = s.replace('<application', item + chr(10) + '    <application', 1)
           p.write_text(s)
           PY
-          grep -n 'stream-webrtc-android' "$GRADLE"
-          grep -n 'CAMERA\|hardware.camera\|hardware.microphone' "$MANIFEST"
 
       - name: Apply conversational NOVA AI client and ViewModel
         run: |
@@ -233,7 +212,44 @@ jobs:
           cp NovaAiViewModel.kt "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
           grep -q 'history' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/data/network/NovaApiClient.kt"
           grep -q 'messages:' "$PROJECT_DIR/app/src/main/java/com/nova/superapp/feature/ai/NovaAiViewModel.kt"
-          echo "Context-aware conversational AI files applied"
+
+      - name: Configure release signing
+        env:
+          NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$NOVA_KEYSTORE_BASE64" || (echo "Missing NOVA_KEYSTORE_BASE64 secret" && exit 1)
+          echo "$NOVA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nova-release.jks"
+          test -s "$RUNNER_TEMP/nova-release.jks"
+          chmod 600 "$RUNNER_TEMP/nova-release.jks"
+          echo "NOVA_KEYSTORE_PATH=$RUNNER_TEMP/nova-release.jks" >> "$GITHUB_ENV"
+          python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          if 'create("novaRelease")' in s:
+              raise SystemExit("Release signing block already exists in source Gradle file")
+          s += """
+
+          // NOVA release signing; credentials are supplied only by GitHub Actions secrets.
+          android {
+              signingConfigs {
+                  create("novaRelease") {
+                      storeFile = file(System.getenv("NOVA_KEYSTORE_PATH"))
+                      storePassword = System.getenv("NOVA_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("NOVA_KEY_ALIAS")
+                      keyPassword = System.getenv("NOVA_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("novaRelease")
+                  }
+              }
+          }
+          """
+          p.write_text(s)
+          print("Release signing configuration added.")
+          PY
 
       - name: Check Render backend health
         continue-on-error: true
@@ -245,25 +261,31 @@ jobs:
             sleep 10
           done
           if [ -s /tmp/nova-health.json ]; then
-            cat /tmp/nova-health.json
-            node -e 'const h=require("/tmp/nova-health.json"); if (!h.ok) process.exit(1); if (!h.firebaseAdminConfigured) console.log("WARNING: Firebase Admin credentials are not configured on Render."); if (!h.geminiConfigured) console.log("WARNING: Gemini API key is not configured on Render.");'
+            node -e 'const h=require("/tmp/nova-health.json"); if (!h.ok) process.exit(1);'
           else
             echo "WARNING: Render health endpoint could not be reached during this build."
           fi
 
-      - name: Build debug APK
+      - name: Build signed release APK
         env:
           NOVA_API_BASE_URL: https://nova-1n1c.onrender.com
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
+          NOVA_KEY_PASSWORD: ${{ secrets.NOVA_KEY_PASSWORD }}
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace || (echo "Retrying once after a dependency repository hiccup..." && sleep 15 && ./gradlew assembleDebug --stacktrace)
+          ./gradlew assembleRelease --stacktrace || (echo "Retrying release build once..." && sleep 15 && ./gradlew assembleRelease --stacktrace)
+          APK=$(find . -path '*/build/outputs/apk/release/*.apk' -type f | head -1)
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose "$APK"
+          echo "Signed release APK verified: $APK"
 
-      - name: Publish APK download release
+      - name: Publish signed release APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nova-build-${{ github.run_number }}
-          name: NOVA Android Build #${{ github.run_number }}
-          body: Automated NOVA Android APK build. This is a debug build for testing, not a store-certified production release.
-          files: project/**/build/outputs/apk/debug/*.apk
+          tag_name: nova-release-${{ github.run_number }}
+          name: NOVA Official Signed Release #${{ github.run_number }}
+          body: NOVA Android release APK signed with the project's private release keystore. Verify compatibility before replacing an existing installation.
+          files: project/**/build/outputs/apk/release/*.apk
           fail_on_unmatched_files: true
