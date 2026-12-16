@@ -1129,117 +1129,224 @@ private suspend fun novaMuslimJson(url:String):JSONObject = withContext(Dispatch
 
 @Composable
 private fun MuslimScreen() {
-    val scope=rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
+    val paper = Color(0xFFFAF8F3)
+    val ink = Color(0xFF171717)
+    val gold = Color(0xFFB28A45)
+    val muted = Color(0xFF77736B)
     var page by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val surahs=remember { mutableStateListOf<NovaQuranSurah>() }
+    val surahs = remember { mutableStateListOf<NovaQuranSurah>() }
     var active by remember { mutableStateOf<NovaQuranSurah?>(null) }
     var verses by remember { mutableStateOf<List<String>>(emptyList()) }
     var city by remember { mutableStateOf("Tunis") }
     var prayers by remember { mutableStateOf<List<NovaPrayer>>(emptyList()) }
     var adhkarPage by remember { mutableStateOf(0) }
+    var search by remember { mutableStateOf("") }
+
     LaunchedEffect(Unit) {
-        loading=true
+        loading = true
         runCatching {
-            val a=novaMuslimJson("https://api.alquran.cloud/v1/surah").getJSONArray("data")
-            (0 until a.length()).map { i -> val o=a.getJSONObject(i); NovaQuranSurah(o.getInt("number"),o.optString("name"),o.optInt("numberOfAyahs")) }
-        }.onSuccess { surahs.addAll(it) }.onFailure { error="تعذر تحميل فهرس القرآن؛ تحقق من الإنترنت." }
-        loading=false
+            val a = novaMuslimJson("https://api.alquran.cloud/v1/surah").getJSONArray("data")
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                NovaQuranSurah(o.getInt("number"), o.optString("name"), o.optInt("numberOfAyahs"))
+            }
+        }.onSuccess { surahs.addAll(it) }
+            .onFailure { error = "تعذر تحميل فهرس القرآن؛ تحقق من الإنترنت." }
+        loading = false
     }
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        PageHeading("NOVA Muslim","المصحف الشريف • الأذكار • مواقيت الصلاة")
-        Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-            FilterChip(selected=page==0,onClick={page=0;active=null},label={Text("المصحف")})
-            FilterChip(selected=page==1,onClick={page=1},label={Text("الأذكار")})
-            FilterChip(selected=page==2,onClick={page=2},label={Text("الصلاة")})
+
+    Column(
+        Modifier.fillMaxSize().background(paper).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { error = "إعدادات القراءة ستضاف هنا." }) {
+                Icon(Icons.Outlined.Settings, contentDescription = "إعدادات القراءة", tint = ink)
+            }
+            IconButton(onClick = { search = if (search.isBlank()) " " else "" }) {
+                Icon(Icons.Outlined.Search, contentDescription = "بحث", tint = ink)
+            }
+            Column(
+                Modifier.weight(1f).background(Color(0xFFECE9E2), RoundedCornerShape(10.dp)).padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(active?.name ?: "القرآن الكريم", color = ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(if (active == null) "المصحف الشريف" else "سورة " + active!!.name + " • " + active!!.count + " آية",
+                    color = muted, fontSize = 11.sp)
+            }
+            IconButton(onClick = { page = 0; active = null; verses = emptyList() }) {
+                Icon(Icons.Outlined.MenuBook, contentDescription = "فهرس السور", tint = ink)
+            }
         }
-        when(page) {
-            0 -> if(active==null) {
-                Text("السور من الفاتحة إلى الناس",color=Color.White)
-                if(loading) CircularProgressIndicator()
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                    items(surahs,key={it.number}) { surah ->
+
+        if (search.isNotEmpty()) {
+            OutlinedTextField(value = if (search == " ") "" else search, onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("ابحث عن سورة") })
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("المصحف", "الأذكار", "الصلاة").forEachIndexed { index, label ->
+                FilterChip(selected = page == index, onClick = { page = index }, label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFE7DCC6),
+                        selectedLabelColor = ink, labelColor = muted))
+            }
+        }
+
+        when (page) {
+            0 -> if (active == null) {
+                Text("السور من الفاتحة إلى الناس", color = ink, fontWeight = FontWeight.SemiBold)
+                if (loading) CircularProgressIndicator(color = gold)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    items(surahs.filter { search.isBlank() || it.name.contains(search.trim(), ignoreCase = true) },
+                        key = { it.number }) { surah ->
                         Card(Modifier.fillMaxWidth().clickable {
-                            active=surah
+                            active = surah
                             scope.launch {
-                                loading=true
+                                loading = true
+                                error = ""
                                 runCatching {
-                                    val a=novaMuslimJson("https://api.alquran.cloud/v1/surah/"+surah.number).getJSONObject("data").getJSONArray("ayahs")
-                                    (0 until a.length()).map { i -> val v=a.getJSONObject(i); v.optString("text")+" ۞"+v.optInt("numberInSurah") }
-                                }.onSuccess { verses=it }.onFailure { error="تعذر تحميل السورة." }
-                                loading=false
+                                    val a = novaMuslimJson("https://api.alquran.cloud/v1/surah/" + surah.number)
+                                        .getJSONObject("data").getJSONArray("ayahs")
+                                    (0 until a.length()).map { i ->
+                                        val v = a.getJSONObject(i)
+                                        v.optString("text") + " ۞" + v.optInt("numberInSurah")
+                                    }
+                                }.onSuccess { verses = it }.onFailure { error = "تعذر تحميل السورة." }
+                                loading = false
                             }
-                        },colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text(surah.number.toString(),color=Color(0xFF8DEBFF))
+                        }, colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = ink),
+                            shape = RoundedCornerShape(10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(34.dp).background(Color(0xFFF1E9D9), RoundedCornerShape(9.dp)),
+                                    contentAlignment = Alignment.Center) {
+                                    Text(surah.number.toString(), color = gold, fontWeight = FontWeight.Bold)
+                                }
                                 Spacer(Modifier.width(12.dp))
-                                Text(surah.name+" • "+surah.count+" آية",modifier=Modifier.weight(1f),textAlign=TextAlign.End,fontSize=18.sp)
+                                Text(surah.name + " • " + surah.count + " آية", Modifier.weight(1f),
+                                    textAlign = TextAlign.End, fontSize = 17.sp, color = ink)
                             }
                         }
                     }
                 }
             } else {
-                TextButton(onClick={active=null;verses=emptyList()}) { Text("رجوع إلى السور") }
-                Text(active!!.name,color=Color.White,style=MaterialTheme.typography.titleLarge)
-                if(loading) CircularProgressIndicator()
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max=520.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    items(verses) { v -> Card(colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
-                        Text(v,Modifier.fillMaxWidth().padding(14.dp),fontSize=22.sp,lineHeight=40.sp,textAlign=TextAlign.End)
-                    } }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { active = null; verses = emptyList() }) { Text("الفهرس", color = gold) }
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(active!!.name, color = ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text(active!!.count.toString() + " آية", color = muted, fontSize = 12.sp)
+                    }
+                }
+                if (loading) CircularProgressIndicator(color = gold)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (active!!.number != 1 && active!!.number != 9) {
+                        item {
+                            Text("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                color = ink, fontSize = 25.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                textAlign = TextAlign.Center)
+                        }
+                    }
+                    items(verses) { verse ->
+                        val parts = verse.split(" ۞")
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End) {
+                            Text(parts.firstOrNull().orEmpty(), Modifier.weight(1f), color = ink, fontSize = 25.sp,
+                                lineHeight = 48.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                textAlign = TextAlign.End)
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.size(30.dp).background(Color(0xFFF1E9D9), RoundedCornerShape(50)),
+                                contentAlignment = Alignment.Center) {
+                                Text(parts.getOrNull(1).orEmpty(), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFECE8DF), thickness = 0.5.dp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    IconButton(onClick = { error = "تم فتح أدوات القراءة." }) {
+                        Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "أعلى", tint = ink)
+                    }
+                    IconButton(onClick = { error = "ميزة العلامة المرجعية قيد الإعداد." }) {
+                        Icon(Icons.Outlined.BookmarkBorder, contentDescription = "حفظ موضع القراءة", tint = ink)
+                    }
+                    IconButton(onClick = { error = "يمكنك متابعة القراءة من قائمة السور." }) {
+                        Icon(Icons.Outlined.VisibilityOff, contentDescription = "أدوات العرض", tint = ink)
+                    }
                 }
             }
             1 -> {
-                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                    FilterChip(selected=adhkarPage==0,onClick={adhkarPage=0},label={Text("الصباح")})
-                    FilterChip(selected=adhkarPage==1,onClick={adhkarPage=1},label={Text("المساء")})
-                    FilterChip(selected=adhkarPage==2,onClick={adhkarPage=2},label={Text("النوم")})
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("الصباح", "المساء", "النوم").forEachIndexed { i, label ->
+                        FilterChip(selected = adhkarPage == i, onClick = { adhkarPage = i }, label = { Text(label) })
+                    }
                 }
-                val entries=when(adhkarPage) {
-                    1 -> listOf("أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له." to 1,"سبحان الله وبحمده" to 100,"أستغفر الله وأتوب إليه" to 100,"الإخلاص والفلق والناس" to 3)
-                    2 -> listOf("باسمك اللهم أموت وأحيا" to 1,"سبحان الله" to 33,"الحمد لله" to 33,"الله أكبر" to 34,"آية الكرسي" to 1)
-                    else -> listOf("أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له." to 1,"سبحان الله وبحمده" to 100,"أستغفر الله وأتوب إليه" to 100,"الإخلاص والفلق والناس" to 3)
+                val entries = when (adhkarPage) {
+                    1 -> listOf("أمسينا وأمسى الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له." to 1,
+                        "سبحان الله وبحمده" to 100, "أستغفر الله وأتوب إليه" to 100, "الإخلاص والفلق والناس" to 3)
+                    2 -> listOf("باسمك اللهم أموت وأحيا" to 1, "سبحان الله" to 33, "الحمد لله" to 33,
+                        "الله أكبر" to 34, "آية الكرسي" to 1)
+                    else -> listOf("أصبحنا وأصبح الملك لله، والحمد لله، لا إله إلا الله وحده لا شريك له." to 1,
+                        "سبحان الله وبحمده" to 100, "أستغفر الله وأتوب إليه" to 100, "الإخلاص والفلق والناس" to 3)
                 }
-                entries.forEachIndexed { i,e ->
-                    var count by remember(adhkarPage,i) { mutableIntStateOf(0) }
-                    Card(colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(e.first,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.End,fontSize=18.sp,lineHeight=30.sp)
-                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                Text("العدد "+e.second+" • تم "+count,modifier=Modifier.weight(1f),color=Color(0xFF8DEBFF))
-                                Button(onClick={count++}) { Text("تسبيح") }
-                                TextButton(onClick={count=0}) { Text("إعادة") }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(entries.size) { i ->
+                        val e = entries[i]
+                        var count by remember(adhkarPage, i) { mutableIntStateOf(0) }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = ink)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(e.first, Modifier.fillMaxWidth(), textAlign = TextAlign.End, fontSize = 19.sp, lineHeight = 32.sp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("العدد " + e.second + " • تم " + count, Modifier.weight(1f), color = gold)
+                                    Button(onClick = { count++ }) { Text("تسبيح") }
+                                    TextButton(onClick = { count = 0 }) { Text("إعادة") }
+                                }
                             }
                         }
                     }
                 }
             }
             else -> {
-                Text("مواقيت الصلاة • تونس",color=Color.White)
-                OutlinedTextField(value=city,onValueChange={city=it},label={Text("المدينة")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                Button(onClick={
+                Text("مواقيت الصلاة • تونس", color = ink, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("المدينة") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(onClick = {
                     scope.launch {
-                        loading=true;error=""
+                        loading = true
+                        error = ""
                         runCatching {
-                            val u="https://api.aladhan.com/v1/timingsByCity?city="+Uri.encode(city.trim())+"&country=Tunisia&method=3"
-                            val t=novaMuslimJson(u).getJSONObject("data").getJSONObject("timings")
-                            listOf(NovaPrayer("الفجر",t.optString("Fajr")),NovaPrayer("الظهر",t.optString("Dhuhr")),NovaPrayer("العصر",t.optString("Asr")),NovaPrayer("المغرب",t.optString("Maghrib")),NovaPrayer("العشاء",t.optString("Isha")))
-                        }.onSuccess { prayers=it }.onFailure { error="تعذر جلب المواقيت؛ تحقق من اسم المدينة." }
-                        loading=false
+                            val u = "https://api.aladhan.com/v1/timingsByCity?city=" + Uri.encode(city.trim()) +
+                                "&country=Tunisia&method=3"
+                            val t = novaMuslimJson(u).getJSONObject("data").getJSONObject("timings")
+                            listOf(NovaPrayer("الفجر", t.optString("Fajr")), NovaPrayer("الظهر", t.optString("Dhuhr")),
+                                NovaPrayer("العصر", t.optString("Asr")), NovaPrayer("المغرب", t.optString("Maghrib")),
+                                NovaPrayer("العشاء", t.optString("Isha")))
+                        }.onSuccess { prayers = it }.onFailure { error = "تعذر جلب المواقيت؛ تحقق من اسم المدينة." }
+                        loading = false
                     }
-                },modifier=Modifier.fillMaxWidth()) { Text("تحديث المواقيت") }
-                if(loading) CircularProgressIndicator()
-                prayers.forEach { p -> Card(colors=CardDefaults.cardColors(containerColor=Color(0xCC17233F),contentColor=Color.White)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp)) { Text(p.name,modifier=Modifier.weight(1f));Text(p.time,color=Color(0xFF8DEBFF),fontWeight=FontWeight.Bold) }
-                } }
-                Text("قد تختلف المواقيت دقائق قليلة حسب طريقة الحساب وتقويم المسجد المحلي.",color=Color(0xFFB8C7E8),style=MaterialTheme.typography.bodySmall)
+                }, modifier = Modifier.fillMaxWidth()) { Text("تحديث المواقيت") }
+                if (loading) CircularProgressIndicator(color = gold)
+                prayers.forEach { p ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = ink)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Text(p.name, Modifier.weight(1f))
+                            Text(p.time, color = gold, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Text("قد تختلف المواقيت دقائق قليلة حسب طريقة الحساب وتقويم المسجد المحلي.",
+                    color = muted, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.weight(1f))
             }
         }
-        if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
-        Text("NOVA Muslim مجاني بالكامل. يحتاج الإنترنت لتحميل القرآن والمواقيت.",color=Color(0xFFB8C7E8),style=MaterialTheme.typography.bodySmall)
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
+        Text("NOVA Muslim مجاني بالكامل • يحتاج الإنترنت لتحميل القرآن والمواقيت",
+            Modifier.fillMaxWidth(), color = muted, textAlign = TextAlign.Center, fontSize = 10.sp)
     }
 }
-
 
 @Composable
 private fun SocialScreen() {
