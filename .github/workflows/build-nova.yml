@@ -251,8 +251,12 @@ jobs:
           test -n "$NOVA_KEYSTORE_PASSWORD" || (echo "Missing NOVA_KEYSTORE_PASSWORD secret" && exit 1)
           test -n "$NOVA_KEY_ALIAS" || (echo "Missing NOVA_KEY_ALIAS secret" && exit 1)
           test -n "$NOVA_KEY_PASSWORD" || (echo "Missing NOVA_KEY_PASSWORD secret" && exit 1)
+          if ! keytool -list -keystore "$RUNNER_TEMP/nova-release.jks" -storepass "$NOVA_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "Keystore validation failed: the keystore password is incorrect or the decoded file is invalid."
+            exit 1
+          fi
           if ! keytool -list -keystore "$RUNNER_TEMP/nova-release.jks" -storepass "$NOVA_KEYSTORE_PASSWORD" -alias "$NOVA_KEY_ALIAS" >/dev/null 2>&1; then
-            echo "Keystore validation failed: check the Base64 content, store password, and alias."
+            echo "Keystore opened, but the alias was not found. Check NOVA_KEY_ALIAS (expected: nova)."
             exit 1
           fi
           if ! keytool -certreq -alias "$NOVA_KEY_ALIAS" -keystore "$RUNNER_TEMP/nova-release.jks" -storepass "$NOVA_KEYSTORE_PASSWORD" -keypass "$NOVA_KEY_PASSWORD" -file "$RUNNER_TEMP/nova-key-check.csr" >/dev/null 2>&1; then
