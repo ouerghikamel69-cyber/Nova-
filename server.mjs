@@ -793,7 +793,7 @@ const modeInstructions = {
   creative: 'Help brainstorm and create original ideas.'
 };
 
-app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, requireNovaQuota('ai'), async (req, res) => {
+app.post('/api/ai/chat', authAttemptLimit, requireFirebaseUser, userAiLimit, async (req, res) => {
   const { prompt, mode = 'general', history = [] } = req.body ?? {};
   if (typeof prompt !== 'string' || !prompt.trim()) {
     return res.status(400).json({ error: 'Prompt is required.' });
