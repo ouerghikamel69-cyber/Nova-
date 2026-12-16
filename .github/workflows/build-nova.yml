@@ -216,12 +216,31 @@ jobs:
       - name: Configure release signing
         env:
           NOVA_KEYSTORE_BASE64: ${{ secrets.NOVA_KEYSTORE_BASE64 }}
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+          NOVA_KEY_ALIAS: ${{ secrets.NOVA_KEY_ALIAS }}
         run: |
-          test -n "$NOVA_KEYSTORE_BASE64" || (echo "Missing NOVA_KEYSTORE_BASE64 secret" && exit 1)
-          echo "$NOVA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nova-release.jks"
-          test -s "$RUNNER_TEMP/nova-release.jks"
-          chmod 600 "$RUNNER_TEMP/nova-release.jks"
+          python3 - <<'PY'
+          import base64, os, pathlib, re, sys
+          raw = os.environ.get("NOVA_KEYSTORE_BASE64", "")
+          if not raw.strip():
+              raise SystemExit("Missing NOVA_KEYSTORE_BASE64 secret")
+          compact = re.sub(r"\\s+", "", raw)
+          compact += "=" * ((4 - len(compact) % 4) % 4)
+          try:
+              data = base64.b64decode(compact, validate=True)
+          except Exception:
+              raise SystemExit("NOVA_KEYSTORE_BASE64 is not valid Base64. Recreate it from the original .jks file.")
+          if not data:
+              raise SystemExit("Decoded keystore is empty")
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "nova-release.jks"
+          path.write_bytes(data)
+          path.chmod(0o600)
+          print(f"Keystore decoded successfully ({len(data)} bytes).")
+          PY
           echo "NOVA_KEYSTORE_PATH=$RUNNER_TEMP/nova-release.jks" >> "$GITHUB_ENV"
+          test -n "$NOVA_KEYSTORE_PASSWORD" || (echo "Missing NOVA_KEYSTORE_PASSWORD secret" && exit 1)
+          test -n "$NOVA_KEY_ALIAS" || (echo "Missing NOVA_KEY_ALIAS secret" && exit 1)
+          keytool -list -keystore "$RUNNER_TEMP/nova-release.jks" -storepass "$NOVA_KEYSTORE_PASSWORD" -alias "$NOVA_KEY_ALIAS" >/dev/null
           python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PY'
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
