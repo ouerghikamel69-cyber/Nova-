@@ -21,6 +21,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate NOVA backend syntax
+        run: node --check server.mjs
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -309,6 +312,7 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
           ./gradlew assembleRelease --stacktrace || (echo "Retrying release build once..." && sleep 15 && ./gradlew assembleRelease --stacktrace)
           APK=$(find . -path '*/build/outputs/apk/release/*.apk' -type f | head -1)
           test -n "$APK"
